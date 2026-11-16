@@ -32,8 +32,9 @@ Then open <http://127.0.0.1:8010/>.
 .venv/Scripts/python.exe -m pytest -q
 ```
 
-86 tests: 52 pure-domain (money, splits, dates, recurrence, urgency) and 34
-covering views, scoping and the settlement services.
+200 tests: 52 pure-domain (money, splits, dates, recurrence, urgency), 100
+covering views, filtering, paging and the payer rules, 30 guarding template
+syntax, 11 on the daily task, and 7 on the deployment's settings file.
 
 ## How it is put together
 
@@ -65,83 +66,48 @@ the whole reason it fits a host that offers none.
 
 ## Deploying to PythonAnywhere
 
-1. **Upload the code.** A Bash console on PythonAnywhere:
+Two scripted steps and three clicks. Everything that used to be a placeholder
+to fill in is now derived from the account itself, because a half-substituted
+`<you>` is the single most common way this goes wrong.
+
+1. **In a Bash console**, clone and run the setup script:
 
    ```bash
-   git clone <your repo> ~/tracker
-   cd ~/tracker
-   python3.13 -m venv .venv
-   .venv/bin/pip install -r requirements.txt
+   git clone https://github.com/chienggc/Obligation-Tracker.git ~/tracker
+   bash ~/tracker/deploy/setup.sh
    ```
 
-2. **Create the web app.** Web tab → Add a new web app → **Manual
-   configuration** (not "Django" — that scaffolds its own project) → pick the
-   Python version matching your virtualenv.
+   It picks the newest Python the account offers, builds the virtualenv,
+   installs `requirements.txt`, generates `~/tracker/.env.sh` with a fresh
+   secret key, migrates, collects static files, and runs `check --deploy`.
+   It is safe to run again after a `git pull` — an existing `.env.sh` is left
+   alone, so redeploying does not sign everyone out.
 
-3. **Point it at the virtualenv.** Web tab → Virtualenv → `/home/<you>/tracker/.venv`
+2. **Web tab → Add a new web app → Manual configuration** — *not* the Django
+   option, which scaffolds a project of its own over the top. Pick the Python
+   version the script reported.
 
-4. **Edit the WSGI file** (Web tab → WSGI configuration file). Replace the
-   contents with:
+3. **Web tab → Virtualenv** → `/home/<you>/tracker/.venv`
 
-   ```python
-   import os, sys
+4. **Web tab → WSGI configuration file** → delete everything in it and paste
+   the contents of `~/tracker/deploy/wsgi.py`. There is nothing to edit: it
+   resolves its own paths and reads the settings from `.env.sh`.
 
-   path = "/home/<you>/tracker"
-   if path not in sys.path:
-       sys.path.insert(0, path)
+5. **Web tab → Reload.**
 
-   os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
-   os.environ["DJANGO_DEBUG"] = "0"
-   os.environ["DJANGO_SECRET_KEY"] = "<a long random string>"
-   os.environ["DJANGO_ALLOWED_HOSTS"] = "<you>.pythonanywhere.com"
-   os.environ["DJANGO_DB_PATH"] = "/home/<you>/tracker/db.sqlite3"
-   os.environ["DJANGO_TIME_ZONE"] = "Asia/Singapore"
-   os.environ["DJANGO_MANIFEST_STATIC"] = "1"
-   # PythonAnywhere terminates TLS in front of the app, so letting Django
-   # redirect to https as well just makes a loop.
-   os.environ["DJANGO_SSL_REDIRECT"] = "0"
+The site is then at `https://<you>.pythonanywhere.com`.
 
-   from django.core.wsgi import get_wsgi_application
-   application = get_wsgi_application()
-   ```
+### Why the settings live in a shell file
 
-   Generate the secret key with:
-   `python -c "import secrets; print(secrets.token_urlsafe(64))"`
+A scheduled task runs in a plain bash shell and inherits **nothing** from the
+WSGI file. Settings pasted into the WSGI file and exports repeated in the
+task's command line is how a working web app ends up with a task that dies on
+`SECRET_KEY` months later, when one of the two copies is rotated.
 
-5. **Migrate and collect static**, in the console, with the same env vars set:
-
-   ```bash
-   .venv/bin/python manage.py migrate
-   .venv/bin/python manage.py collectstatic --noinput
-   ```
-
-6. **Create the two accounts.** Sign-in accepts either the email address or a
-   short username, so `choon` works as well as the full address.
-
-   ```bash
-   cd ~/tracker && source .env.sh
-   .venv/bin/python manage.py createsuperuser     # asks for email and password
-   ```
-
-   Then set the username and household — easiest in `/admin/` once you can
-   sign in, or in a shell:
-
-   ```python
-   from tracker.models import User, Household
-   household = Household.objects.first()          # or create one
-   me = User.objects.get(email="you@example.com")
-   me.username, me.payer_name, me.household = "choon", "Choon", household
-   me.save()
-   ```
-
-   Add the second person the same way, with the **same household** so you both
-   see the same items.
-
-   Never put a password in a file, a commit or a task's command line. Use
-   `manage.py createsuperuser`, which prompts, or
-   `manage.py changepassword <email>` to change one later.
-
-7. **Reload** from the Web tab.
+So there is one file. The task sources it; the web app parses it with
+`config/envfile.py`, which is covered by the test suite, and a test asserts
+that every `DJANGO_*` variable `settings.py` reads is one `deploy/setup.sh`
+actually writes.
 
 ### The daily scheduled task
 
@@ -160,6 +126,10 @@ export DJANGO_TIME_ZONE='Asia/Singapore'
 export DJANGO_MANIFEST_STATIC=1
 export DJANGO_SSL_REDIRECT=0
 ```
+
+**Check the Tasks tab first.** Free accounts created before 2026-01-15
+(2026-01-08 on the EU system) get one daily task; newer free ones get none.
+Nothing breaks without it — see below — but it is worth knowing which you have.
 
 Then Tasks tab → add a **daily** task. Pick a UTC time that is a quiet hour
 where you are — `18:00` UTC is 02:00 in Singapore:
@@ -196,37 +166,61 @@ an item due today is swept today.
 
 ### Bringing the data across
 
-**`data/export.json` is gitignored**, because it is real financial history and
-does not belong in a repository. So pushing to GitHub and pulling on the host
-gives you the code and an *empty* database. The data goes over separately:
+The database is gitignored, so pushing to GitHub and running the setup script
+gives you the code and an **empty** database. The data goes over separately,
+and there are two ways.
 
-1. Produce `data/export.json` locally (see [data/README.md](data/README.md)).
-   It is about 134 KB.
-2. PythonAnywhere → **Files** tab → navigate to `/home/<you>/tracker/data/`
-   → **Upload a file**.
-3. In a console:
+**Copy the file (simplest).** The database is one SQLite file, ~300 KB, and
+the format is identical on Windows and Linux. It carries the accounts and
+their password hashes with it, so you sign in exactly as you do locally —
+no `createsuperuser`, no resetting anything.
+
+1. Locally, make sure nothing is mid-write, so the copy is self-contained:
 
    ```bash
+   .venv/Scripts/python.exe manage.py shell -c "from django.db import connection; connection.cursor().execute('PRAGMA wal_checkpoint(TRUNCATE)')"
+   ```
+
+   If `db.sqlite3-wal` and `db.sqlite3-shm` are gone afterwards, `db.sqlite3`
+   holds everything.
+
+2. PythonAnywhere → **Files** tab → `/home/<you>/tracker/` → **Upload a file**
+   → pick `db.sqlite3`. It replaces the empty one the setup script made.
+
+3. Console, to confirm it travelled and to apply any migration it predates:
+
+   ```bash
+   cd ~/tracker && source .env.sh
+   .venv/bin/python manage.py migrate --noinput
+   .venv/bin/python manage.py shell -c "from tracker.models import Item, Payment; print(Item.objects.count(), 'items;', Payment.objects.count(), 'payments')"
+   ```
+
+4. **Web tab → Reload.**
+
+**Or re-import from the export**, which is the path to use if the database
+is ever in doubt, because the importer checks itself:
+
+1. Produce `data/export.json` locally (see [data/README.md](data/README.md)).
+2. Files tab → upload it to `/home/<you>/tracker/data/`.
+3. ```bash
    cd ~/tracker && source .env.sh
    .venv/bin/python manage.py import_legacy --file data/export.json
    ```
 
-The importer verifies itself — it compares item count, payment count,
-per-currency totals and the number of split items against the export, prints
-each, and refuses to finish if a single cent differs.
+   It compares item count, payment count, per-currency totals and the number
+   of split items against the export, prints each, and refuses to finish if a
+   single cent differs.
+4. Delete the upload — there is no reason to leave a copy of the household's
+   finances in the web root: `rm ~/tracker/data/export.json`
 
-4. Delete the upload afterwards; it has done its job and there is no reason to
-   leave a copy of the household's finances sitting in the web root:
-
-   ```bash
-   rm ~/tracker/data/export.json
-   ```
+Whichever route, the database is now the only copy that matters. See
+**Backups** below.
 
 ## What the free tier costs you
 
 | | |
 |---|---|
-| No always-on process | No minute-by-minute worker — but the free tier does give a **daily scheduled task**, which is all this app needs, since everything it does is date-granular. See above. |
+| No always-on process | No minute-by-minute worker. A free account created before 2026-01-15 also gets one **daily scheduled task**, which is all this app needs since everything it does is date-granular; newer free accounts get none. Either way the app is correct without it: overdue is derived at read time, and the dashboard's "record them as paid" button runs the same sweep by hand. |
 | No outbound SMTP | No reminder email at all. The dashboard derives "overdue" and "due soon" instead, which is where most of that value was. |
 | 100 CPU-seconds/day | The real limit. Two people browsing should fit; heavy report pages are what would burn it. |
 | 512 MB storage | Plenty for the database. Documents are linked, not uploaded. |
