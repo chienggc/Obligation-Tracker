@@ -1,0 +1,50 @@
+{% comment %}
+A multi-select shaped like Mobiscroll's tag variant: a field that looks like an
+input, showing one chip per selection, that opens a list of checkboxes.
+
+Still built on <details>/<summary>, so opening, closing and keyboard access are
+the browser's job and all of it works with scripting off — the chips are
+rendered server-side from the same `options`, so the field is never blank
+without JavaScript. app.js only keeps the chips in step while boxes are being
+ticked, and makes the chip's × remove a selection.
+
+Expects:
+  field_name   the form field, repeated once per checked box
+  label        the stacked label above the field
+  options      [{value, label, checked}]
+  empty_hint   placeholder text when nothing is selected
+{% endcomment %}
+<div class="ms" data-multi>
+  <span class="ms-label">{{ label }}</span>
+
+  <details class="ms-details">
+    <summary class="ms-field">
+      <span class="ms-tags" data-ms-tags data-empty="{{ empty_hint|default:'Please select…' }}">
+        {% for option in options %}{% if option.checked %}
+          <span class="ms-tag" data-ms-tag="{{ option.value }}">
+            {{ option.label }}<button type="button" class="ms-tag-x" data-ms-remove="{{ option.value }}"
+              aria-label="Remove {{ option.label }}" tabindex="-1">×</button>
+          </span>
+        {% endif %}{% endfor %}
+        <span class="ms-placeholder" data-ms-placeholder>{{ empty_hint|default:"Please select…" }}</span>
+      </span>
+      <span class="ms-caret" aria-hidden="true"></span>
+    </summary>
+
+    <div class="ms-panel">
+      <div class="ms-actions">
+        <button type="button" class="btn small" data-multi-all>Select all</button>
+        <button type="button" class="btn small" data-multi-none>Clear</button>
+      </div>
+      <div class="ms-options">
+        {% for option in options %}
+          <label class="ms-option">
+            <input type="checkbox" name="{{ field_name }}" value="{{ option.value }}"
+                   {% if option.checked %}checked{% endif %}>
+            <span>{{ option.label }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+  </details>
+</div>

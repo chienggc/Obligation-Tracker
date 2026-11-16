@@ -1,0 +1,59 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}Add an expense · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Add an expense</h1>
+    <p class="muted small">For something already paid. Recurring bills go through <a href="{% url 'item_create' %}">Add an item</a>.</p>
+  </div>
+</div>
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  <div class="card"><div class="card-body">
+    {% include "tracker/_field.html" with field=form.name %}
+    <div class="checks" style="gap:1rem">
+      <div style="flex:2;min-width:140px">{% include "tracker/_field.html" with field=form.amount %}</div>
+      <div style="flex:1;min-width:110px">{% include "tracker/_field.html" with field=form.currency %}</div>
+    </div>
+    {% include "tracker/_field.html" with field=form.spent_on %}
+    {% include "tracker/_field.html" with field=form.category %}
+
+    <div class="field">
+      <label>Who pays</label>
+      <div class="checks">
+        {% for choice in form.split_mode %}<label>{{ choice.tag }} {{ choice.choice_label }}</label>{% endfor %}
+      </div>
+    </div>
+    {% include "tracker/_field.html" with field=form.paid_by %}
+    {# Only meant for "Someone else…"; harmless to leave blank otherwise. #}
+    {% include "tracker/_field.html" with field=form.paid_by_other %}
+  </div></div>
+
+  <div class="btn-row"><button class="btn primary" type="submit">Record it</button></div>
+</form>
+
+{% if recent %}
+  <div class="card" style="margin-top:1rem">
+    <div class="card-head"><div class="card-title">Recently added</div></div>
+    <div class="card-body flush">
+      <div class="rows">
+        {% for item in recent %}
+          <a class="row" href="{{ item.get_absolute_url }}">
+            <div class="row-main">
+              <div class="row-name">{{ item.name }}</div>
+              <div class="row-meta">
+                {{ item.next_date|date:"j M Y" }}{% if item.category %} · {{ item.category.name }}{% endif %}
+                {% if item.is_split %} · <span class="amount-split">split</span>
+                {% elif item.paid_by %} · {{ item.paid_by }}{% endif %}
+              </div>
+            </div>
+            <div class="row-side row-amount">{{ item.amount|money:item.currency }}</div>
+          </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,83 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}Items · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Items</h1>
+    <p class="muted small">{{ count }} item{{ count|pluralize }}{% if q or payer or selected_cats %} matching{% endif %}.</p>
+  </div>
+  <a class="btn primary" href="{% url 'item_create' %}">Add</a>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <form method="get" class="filters">
+      <div class="line">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search name, provider or notes"
+               style="flex:1;min-width:180px">
+        <button class="btn" type="submit">Search</button>
+      </div>
+
+      {% if category_options %}
+        {% comment %}
+        Carried as hidden inputs so searching does not drop the payer or
+        status a reader already chose.
+        {% endcomment %}
+        {% if payer %}<input type="hidden" name="payer" value="{{ payer }}">{% endif %}
+        {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+        {% include "tracker/_multiselect.html" with field_name="cat" label="Categories" options=category_options empty_hint="All categories" %}
+      {% endif %}
+
+      {% comment %}
+      Links rather than a second form: one tap per filter, and the URL stays
+      shareable and back-button friendly.
+      {% endcomment %}
+      <div class="pills">
+        <a class="pill {% if not payer %}on{% endif %}" href="?{% if q %}q={{ q }}&{% endif %}status={{ status }}{% for c in selected_cats %}&cat={{ c }}{% endfor %}">Anyone</a>
+        {% for p in payers %}
+          <a class="pill {% if payer == p %}on{% endif %}"
+             href="?{% if q %}q={{ q }}&{% endif %}status={{ status }}&payer={{ p }}{% for c in selected_cats %}&cat={{ c }}{% endfor %}">{{ p }}</a>
+        {% endfor %}
+      </div>
+
+      <div class="pills">
+        <a class="pill {% if status == 'live' %}on{% endif %}" href="?{% if q %}q={{ q }}&{% endif %}status=live{% if payer %}&payer={{ payer }}{% endif %}{% for c in selected_cats %}&cat={{ c }}{% endfor %}">Active</a>
+        <a class="pill {% if status == 'settled' %}on{% endif %}" href="?{% if q %}q={{ q }}&{% endif %}status=settled{% if payer %}&payer={{ payer }}{% endif %}{% for c in selected_cats %}&cat={{ c }}{% endfor %}">Settled</a>
+        <a class="pill {% if status == 'all' %}on{% endif %}" href="?{% if q %}q={{ q }}&{% endif %}status=all{% if payer %}&payer={{ payer }}{% endif %}{% for c in selected_cats %}&cat={{ c }}{% endfor %}">All</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body flush">
+    {% if rows %}
+      <div class="rows">
+        {% for row in rows %}
+          <a class="row" href="{{ row.item.get_absolute_url }}">
+            <span class="dot {{ row.severity }}"></span>
+            <div class="row-main">
+              <div class="row-name">{{ row.item.name }}</div>
+              <div class="row-meta">
+                {{ row.headline }}
+                · {{ row.item.get_type_display }}
+                {% if row.item.category %} · {{ row.item.category.name }}{% endif %}
+                {% if row.item.is_split %} · <span class="amount-split">{{ row.item.split_label }}</span>
+                {% elif row.item.paid_by %} · Paid by {{ row.item.paid_by }}{% endif %}
+                {% if row.item.auto_pay %} · <span class="tag auto">auto</span>{% endif %}
+              </div>
+            </div>
+            {% if row.item.amount is not None %}
+              <div class="row-side"><span class="row-amount">{{ row.item.amount|money:row.item.currency }}</span></div>
+            {% endif %}
+          </a>
+        {% endfor %}
+      </div>
+      {% include "tracker/_pagination.html" with pager=pager %}
+    {% else %}
+      <p class="empty">Nothing matches. Try a wider filter.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

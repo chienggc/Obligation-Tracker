@@ -1,0 +1,86 @@
+{% comment %}
+Page controls.
+
+Plain links throughout, so they work without scripting, keep the back button
+meaningful and leave the URL shareable. `pager.base` carries every other
+filter, so turning the page never quietly resets the payer or the months.
+
+Expects `pager` — the dict from views._paginate.
+{% endcomment %}
+<div class="pager-bar">
+
+  {% comment %}
+  Size on the left, numbers on the right: the choice is set once, the
+  numbers are used repeatedly, so the frequent control gets the thumb-side
+  position on a phone (it is last in the stack) and the right on a desktop.
+  {% endcomment %}
+  <div class="pager-meta">
+    <form method="get" class="pager-size">
+      {% for key, value in pager.carry %}
+        <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {% endfor %}
+      {% comment %}
+      The select is nested in its label rather than linked by id: this
+      partial renders twice per page (once for the phone list, once for the
+      table), and a repeated id would be invalid and would point both labels
+      at the first control.
+      {% endcomment %}
+      <label>
+        <span>Show</span>
+        <select name="per_page" onchange="this.form.submit()" aria-label="Rows per page">
+          {% for size in pager.size_options %}
+            <option value="{{ size }}" {% if size == pager.per_page %}selected{% endif %}>{{ size }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {# Submits on change where scripting is on; this is the fallback. #}
+      <noscript><button class="btn small" type="submit">Apply</button></noscript>
+    </form>
+
+    <p class="pager-count">
+      {% if pager.total %}
+        {{ pager.page.start_index }}–{{ pager.page.end_index }} of {{ pager.total }}
+        {% if pager.paginator.num_pages > 1 %}
+          · Page {{ pager.page.number }} of {{ pager.paginator.num_pages }}
+        {% endif %}
+      {% else %}
+        Nothing to show
+      {% endif %}
+    </p>
+  </div>
+
+  {% if pager.paginator.num_pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if pager.page.has_previous %}
+        <a class="pager-step" href="?{{ pager.base }}page=1" aria-label="First page">«</a>
+        <a class="pager-step" href="?{{ pager.base }}page={{ pager.page.previous_page_number }}"
+           rel="prev" aria-label="Previous page">‹</a>
+      {% else %}
+        <span class="pager-step disabled" aria-hidden="true">«</span>
+        <span class="pager-step disabled" aria-hidden="true">‹</span>
+      {% endif %}
+
+      {% for number in pager.page_range %}
+        {% if number == pager.ellipsis %}
+          <span class="pager-gap">{{ pager.ellipsis }}</span>
+        {% elif number == pager.page.number %}
+          <span class="pager-num current" aria-current="page">{{ number }}</span>
+        {% else %}
+          <a class="pager-num" href="?{{ pager.base }}page={{ number }}"
+             aria-label="Page {{ number }}">{{ number }}</a>
+        {% endif %}
+      {% endfor %}
+
+      {% if pager.page.has_next %}
+        <a class="pager-step" href="?{{ pager.base }}page={{ pager.page.next_page_number }}"
+           rel="next" aria-label="Next page">›</a>
+        <a class="pager-step" href="?{{ pager.base }}page={{ pager.paginator.num_pages }}"
+           aria-label="Last page">»</a>
+      {% else %}
+        <span class="pager-step disabled" aria-hidden="true">›</span>
+        <span class="pager-step disabled" aria-hidden="true">»</span>
+      {% endif %}
+    </nav>
+  {% endif %}
+
+</div>

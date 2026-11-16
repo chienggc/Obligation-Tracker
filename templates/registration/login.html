@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Obligation Tracker{% endblock %}
+
+{% block anon %}
+<div style="text-align:center;margin-bottom:1.5rem">
+  <div class="brand-mark" style="margin:0 auto .6rem;width:40px;height:40px;font-size:1rem">OT</div>
+  <h1>Obligation Tracker</h1>
+  <p class="muted small">Everything you need to pay, renew or remember.</p>
+</div>
+
+<div class="card"><div class="card-body">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <ul class="messages">
+        {% for e in form.non_field_errors %}<li class="error">{{ e }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+    {% include "tracker/_field.html" with field=form.username %}
+    {% include "tracker/_field.html" with field=form.password %}
+    <button class="btn primary" type="submit" style="width:100%">Sign in</button>
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  </form>
+</div></div>
+{% endblock %}

@@ -1,0 +1,118 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}Dashboard · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ month_label }}</h1>
+    <p class="muted small">What this month costs, and how much has actually gone out.</p>
+  </div>
+</div>
+
+{% for panel in panels %}
+  <div class="card">
+    <div class="card-body">
+      {% if panels|length > 1 %}<p class="small muted" style="margin:0 0 .6rem">{{ panel.currency }}</p>{% endif %}
+      <dl class="figures" style="margin:0">
+        <div class="figure"><dt>Expected</dt><dd>{{ panel.expected|money:panel.currency }}</dd></div>
+        <div class="figure"><dt>Paid</dt><dd class="good">{{ panel.paid|money:panel.currency }}</dd></div>
+        <div class="figure">
+          <dt>Remaining</dt>
+          <dd class="{% if panel.overdue|is_positive %}bad{% endif %}">{{ panel.remaining|money:panel.currency }}</dd>
+        </div>
+      </dl>
+      <div class="meter"><span style="width: {{ panel.percent }}%"></span></div>
+      {% if panel.overdue|is_positive %}
+        <p class="small" style="color:var(--critical);margin:.6rem 0 0">
+          {{ panel.overdue|money:panel.currency }} of that is already overdue.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+{% endfor %}
+
+{% if auto_pay_due %}
+  {% comment %}
+  The stand-in for the background sweep: nothing records a standing order
+  on its own here, so this asks rather than assumes.
+  {% endcomment %}
+  <div class="card">
+    <div class="card-body">
+      <p style="margin:0 0 .6rem">
+        <b>{{ auto_pay_due }}</b> payment{{ auto_pay_due|pluralize }} on a standing order
+        {{ auto_pay_due|pluralize:"has,have" }} come due.
+      </p>
+      <form method="post" action="{% url 'settle_auto_pay' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn primary" type="submit">Record them as paid</button>
+      </form>
+      <p class="help small muted" style="margin:.5rem 0 0">
+        Each is marked as assumed rather than confirmed, so a mandate that quietly
+        stopped is still visible later.
+      </p>
+    </div>
+  </div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head">
+    <div class="card-title">Upcoming</div>
+    <div class="card-sub">The next {{ upcoming|length }} due.</div>
+  </div>
+  <div class="card-body flush">
+    {% if upcoming %}
+      <div class="rows">
+        {% for row in upcoming %}
+          <div class="row">
+            <span class="dot {% if row.overdue %}critical{% elif row.days <= 7 %}warning{% else %}normal{% endif %}"></span>
+            <div class="row-main">
+              <a class="row-name" href="{{ row.payment.item.get_absolute_url }}">{{ row.payment.item.name }}</a>
+              <div class="row-meta">
+                {% if row.overdue %}{{ row.days|cut:"-" }} day{{ row.days|cut:"-"|pluralize }} late
+                {% elif row.days == 0 %}Due today
+                {% else %}in {{ row.days }} day{{ row.days|pluralize }}{% endif %}
+                {% if row.payment.item.is_split %} · <span class="amount-split">{{ row.payment.item.split_label }}</span>
+                {% elif row.payment.item.paid_by %} · {{ row.payment.item.paid_by }}{% endif %}
+              </div>
+            </div>
+            <div class="row-side">
+              <div class="row-amount">{{ row.payment.amount|money:row.payment.currency }}</div>
+              <form class="inline-form" method="post" action="{% url 'payment_settle' row.payment.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn small" type="submit" style="margin-top:.35rem">Mark paid</button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="empty">Nothing is due. Enjoy it.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if expiring %}
+  <div class="card">
+    <div class="card-head">
+      <div class="card-title">Expiring soon</div>
+      <div class="card-sub">Documents and policies, not payments.</div>
+    </div>
+    <div class="card-body flush">
+      <div class="rows">
+        {% for row in expiring %}
+          <a class="row" href="{{ row.item.get_absolute_url }}">
+            <span class="dot {% if row.urgency == 'overdue' or row.urgency == 'critical' %}critical{% elif row.urgency == 'urgent' or row.urgency == 'attention' %}warning{% else %}normal{% endif %}"></span>
+            <div class="row-main">
+              <div class="row-name">{{ row.item.name }}</div>
+              <div class="row-meta">{{ row.headline }}</div>
+            </div>
+            <div class="row-side small muted">{{ row.item.expiry_date|date:"j M Y" }}</div>
+          </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

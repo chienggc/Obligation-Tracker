@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="small muted" href="{% if item %}{{ item.get_absolute_url }}{% else %}{% url 'item_list' %}{% endif %}">&larr; Back</a>
+    <h1 style="margin-top:.3rem">{{ heading }}</h1>
+  </div>
+</div>
+
+<form method="post" novalidate>
+  {% csrf_token %}
+
+  {% if form.non_field_errors %}
+    <ul class="messages">{% for e in form.non_field_errors %}<li class="error">{{ e }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <div class="card"><div class="card-body">
+    {% for field in form %}{% if field.name in "name,type,category,status" %}
+      {% include "tracker/_field.html" with field=field %}
+    {% endif %}{% endfor %}
+  </div></div>
+
+  <div class="card">
+    <div class="card-head plain"><div class="card-title">Money</div></div>
+    <div class="card-body">
+      {% for field in form %}{% if field.name in "amount,currency" %}
+        {% include "tracker/_field.html" with field=field %}
+      {% endif %}{% endfor %}
+
+      {% comment %}
+      Who pays. A mode plus two optional amounts, rather than raw shares:
+      50/50 is the common case and making someone type two halves that must
+      add up exactly is a trap.
+      {% endcomment %}
+      <div class="field">
+        <label>Who pays</label>
+        <div class="checks">
+          {% for choice in form.split_mode %}<label>{{ choice.tag }} {{ choice.choice_label }}</label>{% endfor %}
+        </div>
+        {% if form.split_mode.errors %}<div class="errors">{{ form.split_mode.errors|join:" " }}</div>{% endif %}
+      </div>
+
+      {% include "tracker/_field.html" with field=form.paid_by %}
+      {# Only meant for "Someone else…"; harmless to leave blank otherwise. #}
+      {% include "tracker/_field.html" with field=form.paid_by_other %}
+
+      <div class="checks" style="gap:1rem">
+        <div style="flex:1;min-width:140px">{% include "tracker/_field.html" with field=form.share_choon %}</div>
+        <div style="flex:1;min-width:140px">{% include "tracker/_field.html" with field=form.share_yasmin %}</div>
+      </div>
+      <p class="help muted small" style="margin-top:-.4rem">
+        Only used for “Split by amount”. The two shares must add up to the total.
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head plain"><div class="card-title">When</div></div>
+    <div class="card-body">
+      {% for field in form %}{% if field.name in "frequency,custom_interval_count,custom_interval_unit,next_date,expiry_date,auto_pay" %}
+        {% include "tracker/_field.html" with field=field %}
+      {% endif %}{% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head plain"><div class="card-title">Extras</div></div>
+    <div class="card-body">
+      {% for field in form %}{% if field.name in "provider,action_url,document_url,description,notes" %}
+        {% include "tracker/_field.html" with field=field %}
+      {% endif %}{% endfor %}
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn primary" type="submit">Save</button>
+    <a class="btn" href="{% if item %}{{ item.get_absolute_url }}{% else %}{% url 'item_list' %}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

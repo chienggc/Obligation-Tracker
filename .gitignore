@@ -1,0 +1,19 @@
+# Local database and anything restored into it. The data lives on the host,
+# and a committed SQLite file would go stale the moment anybody uses the app.
+db.sqlite3
+db.sqlite3-wal
+db.sqlite3-shm
+
+# The exported legacy data: real financial records, not something to commit.
+data/export.json
+
+.venv/
+__pycache__/
+*.py[cod]
+staticfiles/
+.pytest_cache/
+*.log
+
+# Deployment secrets, sourced by both the WSGI file and the scheduled task.
+.env
+.env.sh

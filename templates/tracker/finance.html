@@ -1,0 +1,172 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}Finance · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Finance</h1>
+    <p class="muted small">What each month costs, and where it goes.</p>
+  </div>
+</div>
+
+<div class="card"><div class="card-body">
+  <form method="get" class="filter-row">
+    <div class="year-pick">
+      <label for="year">Year</label>
+      <select name="year" id="year">
+        {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+    </div>
+
+    {% include "tracker/_multiselect.html" with field_name="m" label="Months" options=months empty_hint="Any month" %}
+
+    {% if payer %}<input type="hidden" name="payer" value="{{ payer }}">{% endif %}
+    {% for c in selected_cats %}<input type="hidden" name="cat" value="{{ c }}">{% endfor %}
+
+    <div class="btn-row">
+      <button class="btn primary" type="submit">Apply</button>
+      <a class="btn" href="{% url 'finance' %}">Reset</a>
+    </div>
+  </form>
+</div></div>
+
+{% comment %}
+Narrowed to one person, a split row shows only their share, so the two
+payers' totals add up to the unfiltered total instead of double-counting.
+{% endcomment %}
+<div class="pills" style="margin-bottom:1rem">
+  <a class="pill {% if not payer %}on{% endif %}" href="?year={{ year }}{% for m in months %}{% if m.checked %}&m={{ m.mm }}{% endif %}{% endfor %}">Both</a>
+  {% for p in payers %}
+    <a class="pill {% if payer == p %}on{% endif %}"
+       href="?year={{ year }}{% for m in months %}{% if m.checked %}&m={{ m.mm }}{% endif %}{% endfor %}&payer={{ p }}">{{ p }}</a>
+  {% endfor %}
+</div>
+
+{% for panel in panels %}
+  <div class="card"><div class="card-body">
+    <div class="card-title">{{ range_label }}{% if payer %} · {{ payer }}’s share{% endif %}</div>
+    {% if panels|length > 1 %}<p class="small muted" style="margin:.2rem 0 .6rem">{{ panel.currency }}</p>{% endif %}
+    <dl class="figures" style="margin:.7rem 0 0">
+      <div class="figure"><dt>Expected</dt><dd>{{ panel.expected|money:panel.currency }}</dd></div>
+      <div class="figure"><dt>Paid</dt><dd class="good">{{ panel.paid|money:panel.currency }}</dd></div>
+      <div class="figure"><dt>Remaining</dt><dd>{{ panel.remaining|money:panel.currency }}</dd></div>
+    </dl>
+    <div class="meter"><span style="width: {{ panel.percent }}%"></span></div>
+  </div></div>
+{% endfor %}
+
+{% if breakdown %}
+  <div class="card">
+    <div class="card-head"><div class="card-title">By category</div>
+      <div class="card-sub">{{ range_label }}, in {{ currency }}.</div></div>
+    <div class="card-body">
+      <div class="bars">
+        {% for row in breakdown %}
+          <div>
+            <div class="bar-label"><span>{{ row.label }}</span><b>{{ row.total|money:currency }}</b></div>
+            <div class="bar-track"><span style="width: {{ row.percent }}%"></span></div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head">
+    <div class="card-title">{{ range_label }} in full</div>
+    <div class="card-sub">
+      Every payment counted toward the selected months.{% if payer %} Split costs count only {{ payer }}’s share.{% endif %}
+    </div>
+  </div>
+
+  {% if available_cats %}
+    <div class="card-body" style="padding-bottom:.6rem">
+      <form method="get" class="filter-row">
+        <input type="hidden" name="year" value="{{ year }}">
+        {% for m in months %}{% if m.checked %}<input type="hidden" name="m" value="{{ m.mm }}">{% endif %}{% endfor %}
+        {% if payer %}<input type="hidden" name="payer" value="{{ payer }}">{% endif %}
+
+        {% include "tracker/_multiselect.html" with field_name="cat" label="Categories" options=category_options empty_hint="All categories" %}
+
+        <div class="btn-row">
+          <button class="btn small primary" type="submit">Apply categories</button>
+          {% if selected_cats %}
+            <a class="btn small" href="?year={{ year }}{% for m in months %}{% if m.checked %}&m={{ m.mm }}{% endif %}{% endfor %}{% if payer %}&payer={{ payer }}{% endif %}">Clear</a>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="card-body flush">
+    {% if table %}
+      {% comment %}
+      Phones get stacked rows. As a five-column table at 375px the amount -
+      the one figure anyone opens this page for - ends up off-screen.
+      {% endcomment %}
+      <div class="rows phone-only">
+        {% for row in table %}
+          <div class="row">
+            <div class="row-main">
+              <a class="row-name" href="{{ row.payment.item.get_absolute_url }}">{{ row.payment.item.name }}</a>
+              <div class="row-meta">
+                {{ row.payment.due_date|date:"j M Y" }} · {{ row.category }} · {{ row.status }}
+                {% if row.payment.auto_marked %} · <span class="tag auto">auto</span>{% endif %}
+              </div>
+            </div>
+            <div class="row-side">
+              <div class="row-amount {% if row.is_split %}amount-split{% endif %}">
+                {{ row.share|money:row.payment.currency }}
+              </div>
+              {% if row.is_split and payer %}
+                <div class="split-note">of {{ row.full|plain }}</div>
+              {% elif row.is_split %}
+                <div class="split-note">{{ row.split_label }}</div>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+        <div class="row">
+          <div class="row-main"><b>{{ table_page.total }} item{{ table_page.total|pluralize }}</b></div>
+          <div class="row-side row-amount">{{ table_total|totals }}</div>
+        </div>
+      </div>
+      {% include "tracker/_pagination.html" with pager=table_page %}
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Item</th><th>Category</th><th>Due</th><th>Status</th><th class="num">Amount</th>
+          </tr></thead>
+          <tbody>
+            {% for row in table %}
+              <tr>
+                <td><a href="{{ row.payment.item.get_absolute_url }}">{{ row.payment.item.name }}</a></td>
+                <td class="muted">{{ row.category }}</td>
+                <td class="muted num">{{ row.payment.due_date|date:"Y-m-d" }}</td>
+                <td class="muted">
+                  {{ row.status }}{% if row.payment.auto_marked %} <span class="tag auto">auto</span>{% endif %}
+                </td>
+                <td class="num">
+                  <span class="{% if row.is_split %}amount-split{% endif %}">{{ row.share|money:row.payment.currency }}</span>
+                  {% if row.is_split %}
+                    <div class="split-note">{% if payer %}of {{ row.full|plain }}{% else %}{{ row.split_label }}{% endif %}</div>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr>
+            <td colspan="4">{{ table_page.total }} item{{ table_page.total|pluralize }}</td>
+            <td class="num">{{ table_total|totals }}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+      {% include "tracker/_pagination.html" with pager=table_page %}
+    {% else %}
+      <p class="empty">Nothing recorded for the selected months.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

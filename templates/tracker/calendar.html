@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}Calendar · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ month_label }}</h1><p class="muted small">What falls due, and what expires.</p></div>
+  <div class="btn-row">
+    <a class="btn small" href="?year={{ prev.year }}&month={{ prev.month }}">&larr;</a>
+    <a class="btn small" href="{% url 'calendar' %}">Today</a>
+    <a class="btn small" href="?year={{ next.year }}&month={{ next.month }}">&rarr;</a>
+  </div>
+</div>
+
+<div class="card"><div class="card-body">
+  <table class="cal">
+    <thead><tr>{% for day in weekday_names %}<th>{{ day }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for week in weeks %}
+        <tr>
+          {% for cell in week %}
+            <td class="{% if not cell.in_month %}outside{% endif %} {% if cell.is_today %}today{% endif %}">
+              <div class="daynum">{{ cell.date.day }}</div>
+              {% for entry in cell.entries %}
+                <a class="ev {{ entry.kind }} {% if entry.overdue %}overdue{% endif %} {% if entry.paid %}paid{% endif %}"
+                   href="{{ entry.url }}" title="{{ entry.label }}{% if entry.amount %} — {{ entry.amount|money:entry.currency }}{% endif %}">
+                  {{ entry.label }}
+                </a>
+              {% endfor %}
+            </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% endblock %}

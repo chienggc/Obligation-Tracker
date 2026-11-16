@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Settings · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1><p class="muted small">{{ household.name }}</p></div></div>
+
+<form method="post">
+  {% csrf_token %}
+  <div class="card">
+    <div class="card-head plain"><div class="card-title">You</div></div>
+    <div class="card-body">
+      <div class="field">
+        <label for="payer_name">I am</label>
+        <select name="payer_name" id="payer_name">
+          <option value="">Not set</option>
+          {% for p in payers %}<option value="{{ p }}" {% if user.payer_name == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+        </select>
+        <div class="help muted">Which payer this account acts as, so “my share” means something.</div>
+      </div>
+      <div class="field">
+        <label for="currency">Main currency</label>
+        <select name="currency" id="currency">
+          {% for code, label in currencies %}
+            <option value="{{ code }}" {% if user.currency == code %}selected{% endif %}>{{ code }} — {{ label }}</option>
+          {% endfor %}
+        </select>
+        <div class="help muted">Used for the breakdown charts. Items keep their own currency.</div>
+      </div>
+      <div class="field">
+        <label for="timezone">Timezone</label>
+        <select name="timezone" id="timezone">
+          {% for tz in timezones %}<option value="{{ tz }}" {% if user.timezone == tz %}selected{% endif %}>{{ tz }}</option>{% endfor %}
+        </select>
+        <div class="help muted">Decides what counts as “today”, and therefore what is overdue.</div>
+      </div>
+      <button class="btn primary" type="submit">Save</button>
+    </div>
+  </div>
+</form>
+
+<div class="card">
+  <div class="card-head plain"><div class="card-title">Household</div></div>
+  <div class="card-body">
+    <p class="small muted" style="margin:0 0 .6rem">Everyone here sees the same items and payments.</p>
+    <div class="rows">
+      {% for member in members %}
+        <div class="row" style="padding-left:0;padding-right:0">
+          <div class="row-main">
+            <div class="row-name">{{ member.display_name }}</div>
+            <div class="row-meta">{{ member.email }}{% if member.payer_name %} · {{ member.payer_name }}{% endif %}</div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <p class="small muted" style="margin-top:.7rem">
+      A second account is added from the admin, then given this household.
+    </p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head plain"><div class="card-title">Data</div></div>
+  <div class="card-body">
+    <dl class="figures" style="margin:0">
+      <div class="figure"><dt>Items</dt><dd>{{ counts.items }}</dd></div>
+      <div class="figure"><dt>Active</dt><dd>{{ counts.live }}</dd></div>
+      <div class="figure"><dt>Payments</dt><dd>{{ counts.payments }}</dd></div>
+    </dl>
+    <div class="btn-row" style="margin-top:1rem">
+      <a class="btn" href="{% url 'password_change' %}">Change password</a>
+      <a class="btn" href="{% url 'admin:index' %}">Admin</a>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+        <button class="btn" type="submit">Sign out</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% comment %}
+One form field. Checkboxes put the label after the control, everything else
+before it, which is the only structural difference worth a branch.
+{% endcomment %}
+<div class="field">
+  {% if field.field.widget.input_type == "checkbox" %}
+    <label style="display:flex;align-items:center;gap:.5rem">
+      {{ field }} <span>{{ field.label }}</span>
+    </label>
+  {% else %}
+    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+  {% endif %}
+  {% if field.help_text %}<div class="help muted">{{ field.help_text }}</div>{% endif %}
+  {% if field.errors %}<div class="errors">{{ field.errors|join:" " }}</div>{% endif %}
+</div>

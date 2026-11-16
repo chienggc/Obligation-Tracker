@@ -1,0 +1,143 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}{{ item.name }} · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="small muted" href="{% url 'item_list' %}">&larr; All items</a>
+    <h1 style="margin-top:.3rem">{{ item.name }}</h1>
+    <p class="muted small">
+      {{ headline }} · {{ item.get_type_display }} · {{ item.get_status_display }}
+      {% if item.category %} · {{ item.category.name }}{% endif %}
+    </p>
+  </div>
+  <a class="btn" href="{% url 'item_edit' item.pk %}">Edit</a>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <dl class="figures" style="margin:0">
+      <div class="figure">
+        <dt>Amount</dt>
+        <dd>{% if item.amount is not None %}{{ item.amount|money:item.currency }}{% else %}—{% endif %}</dd>
+      </div>
+      <div class="figure"><dt>Recurs</dt><dd style="font-size:.95rem">{{ item.frequency_label }}</dd></div>
+      <div class="figure">
+        <dt>{% if item.expiry_date %}Expires{% else %}Next due{% endif %}</dt>
+        <dd style="font-size:.95rem">
+          {% if item.expiry_date %}{{ item.expiry_date|date:"j M Y" }}
+          {% elif item.next_date %}{{ item.next_date|date:"j M Y" }}
+          {% else %}—{% endif %}
+        </dd>
+      </div>
+    </dl>
+
+    <p class="small muted" style="margin:.9rem 0 0">
+      {% if item.is_split %}
+        {% comment %}
+        A split is the whole reason this app exists, so it is stated in full
+        rather than abbreviated to "split".
+        {% endcomment %}
+        <span class="tag split">split</span>
+        {% for share in shares %}{{ share.payer }} {{ share.amount|plain }}{% if not forloop.last %} / {% endif %}{% endfor %}
+      {% elif item.paid_by %}Paid by {{ item.paid_by }}
+      {% else %}Not attributed to anybody{% endif %}
+      {% if item.auto_pay %} · <span class="tag auto">standing order</span>{% endif %}
+    </p>
+
+    {% if item.provider or item.notes or item.source %}
+      <div class="stack small muted" style="margin-top:.9rem">
+        {% if item.provider %}<div>Provider: {{ item.provider }}</div>{% endif %}
+        {% if item.source %}<div>{{ item.source }}</div>{% endif %}
+        {% if item.notes %}<div style="white-space:pre-wrap">{{ item.notes }}</div>{% endif %}
+      </div>
+    {% endif %}
+
+    {% if item.action_url or item.document_url %}
+      <div class="btn-row" style="margin-top:.9rem">
+        {% if item.action_url %}<a class="btn small" href="{{ item.action_url }}" rel="noopener" target="_blank">Pay / manage</a>{% endif %}
+        {% if item.document_url %}<a class="btn small" href="{{ item.document_url }}" rel="noopener" target="_blank">Document</a>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if next_payment %}
+  <div class="card">
+    <div class="card-body">
+      <div class="row" style="padding:0;border:none">
+        <div class="row-main">
+          <div class="row-name">Next payment</div>
+          <div class="row-meta">{{ next_payment.due_date|date:"j M Y" }}</div>
+        </div>
+        <div class="row-side">
+          <div class="row-amount">{{ next_payment.amount|money:next_payment.currency }}</div>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:.7rem">
+        <form method="post" action="{% url 'payment_settle' next_payment.pk %}">
+          {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn primary" type="submit">Mark paid</button>
+        </form>
+        <form method="post" action="{% url 'payment_skip' next_payment.pk %}">
+          {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn" type="submit">Skip this one</button>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head">
+    <div class="card-title">History</div>
+    <div class="card-sub">
+      {{ history|length }} occurrence{{ history|length|pluralize }}{% if paid_total %} · paid {{ paid_total|totals }}{% endif %}
+    </div>
+  </div>
+  <div class="card-body flush">
+    {% if history %}
+      <div class="rows">
+        {% for row in history %}
+          <div class="row">
+            <div class="row-main">
+              <div class="row-name">{{ row.payment.due_date|date:"j M Y" }}</div>
+              <div class="row-meta">
+                {{ row.status }}
+                {% if row.payment.paid_date %} · paid {{ row.payment.paid_date|date:"j M Y" }}{% endif %}
+                {% if row.payment.auto_marked %} · <span class="tag auto">assumed</span>{% endif %}
+              </div>
+            </div>
+            <div class="row-side">
+              <div class="row-amount">{{ row.payment.amount|money:row.payment.currency }}</div>
+              <form class="inline-form" method="post"
+                    action="{% if row.payment.status == 'paid' %}{% url 'payment_unsettle' row.payment.pk %}{% else %}{% url 'payment_settle' row.payment.pk %}{% endif %}">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn small" type="submit" style="margin-top:.35rem">
+                  {% if row.payment.status == 'paid' %}Undo{% else %}Mark paid{% endif %}
+                </button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="empty">No occurrences recorded.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <div class="card-title" style="color:var(--critical)">Delete this item</div>
+    <p class="small muted" style="margin:.3rem 0 .7rem">
+      Removes {{ item.name }} and all {{ history|length }} of its payment records. This cannot be undone.
+    </p>
+    <form method="post" action="{% url 'item_delete' item.pk %}"
+          onsubmit="return confirm('Delete {{ item.name|escapejs }} and its payment history? This cannot be undone.')">
+      {% csrf_token %}
+      <button class="btn danger" type="submit">Delete permanently</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
