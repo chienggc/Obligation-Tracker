@@ -70,6 +70,10 @@ jobs:
         env:
           PA_USERNAME: ${{ secrets.PA_USERNAME }}
           PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+          FULL: ${{ github.event.inputs.full }}
         run: |
-          python scripts/deploy_pythonanywhere.py \
-            ${{ github.event.inputs.full == 'true' && '--all' || '' }}
+          if [ "$FULL" = "true" ]; then
+            python scripts/deploy_pythonanywhere.py --all
+          else
+            python scripts/deploy_pythonanywhere.py
+          fi
