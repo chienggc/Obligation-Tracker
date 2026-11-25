@@ -4,8 +4,10 @@ db.sqlite3
 db.sqlite3-wal
 db.sqlite3-shm
 
-# The exported legacy data: real financial records, not something to commit.
-data/export.json
+# Anything dropped in data/ is real financial records - a legacy export, a
+# backfill of expenses recorded elsewhere - and none of it belongs in a
+# repository. The directory's own README is tracked; the data never is.
+data/*.json
 
 .venv/
 __pycache__/
