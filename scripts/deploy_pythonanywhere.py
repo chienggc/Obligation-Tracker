@@ -1,0 +1,217 @@
+"""Deploy to PythonAnywhere over the official API.
+
+A free account has no SSH, and the API cannot run a shell command: a console
+created through the API does not actually start until somebody opens it in a
+browser. So "deploy" here is the two things the API *can* do - write files,
+and reload the web app.
+
+    POST /api/v0/user/{user}/files/path{abs_path}     multipart field "content"
+    POST /api/v0/user/{user}/webapps/{domain}/reload/
+
+**The file list comes from `git ls-files`.** That is the safety property worth
+stating plainly: it is an allowlist of tracked files, and `db.sqlite3`,
+`.env.sh` and `data/export.json` are all gitignored, so this cannot overwrite
+the live database or the secret key no matter how it is invoked. The database
+on the host is the only copy of the household's financial history.
+
+`staticfiles/` is added on top, because collectstatic runs in CI (the host
+cannot be told to run it) and ManifestStaticFilesStorage needs the hashed
+files and the manifest to match the templates exactly.
+
+A digest manifest is kept on the host, so each run uploads only what changed.
+The API allows 40 requests a minute and a full sync is ~200 files; a normal
+deploy is a handful.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+
+USERNAME = os.environ.get("PA_USERNAME", "")
+TOKEN = os.environ.get("PA_API_TOKEN", "")
+HOST = os.environ.get("PA_HOST", "www.pythonanywhere.com")
+DOMAIN = os.environ.get("PA_DOMAIN") or f"{USERNAME}.pythonanywhere.com"
+REMOTE_ROOT = os.environ.get("PA_PROJECT") or f"/home/{USERNAME}/tracker"
+
+MANIFEST_NAME = ".deploy-manifest.json"
+
+#: Belt and braces. `git ls-files` already excludes these, but this deploy can
+#: destroy data if it is ever wrong, so the guard is restated rather than
+#: assumed. Matched against the path relative to the project root.
+NEVER_UPLOAD = (
+    "db.sqlite3",
+    "db.sqlite3-wal",
+    "db.sqlite3-shm",
+    ".env",
+    ".env.sh",
+    "data/export.json",
+)
+
+
+class RateLimiter:
+    """40 requests a minute, per the API docs. Sleeps only when it must."""
+
+    def __init__(self, limit: int = 36, window: float = 60.0) -> None:
+        self.limit, self.window, self.calls = limit, window, deque()
+
+    def wait(self) -> None:
+        now = time.monotonic()
+        while self.calls and now - self.calls[0] > self.window:
+            self.calls.popleft()
+        if len(self.calls) >= self.limit:
+            nap = self.window - (now - self.calls[0]) + 0.5
+            if nap > 0:
+                print(f"    (rate limit: pausing {nap:.0f}s)")
+                time.sleep(nap)
+        self.calls.append(time.monotonic())
+
+
+limiter = RateLimiter()
+session = requests.Session()
+session.headers["Authorization"] = f"Token {TOKEN}"
+
+
+def call(method: str, path: str, **kwargs) -> requests.Response:
+    url = f"https://{HOST}/api/v0/user/{USERNAME}{path}"
+    for attempt in range(4):
+        limiter.wait()
+        response = session.request(method, url, timeout=60, **kwargs)
+        if response.status_code == 429:
+            back = 2 ** attempt * 5
+            print(f"    (429, retrying in {back}s)")
+            time.sleep(back)
+            continue
+        return response
+    return response
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def files_to_consider() -> list[str]:
+    """Tracked files, plus the built static output."""
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+
+    static = [
+        str(p.relative_to(ROOT)).replace("\\", "/")
+        for p in (ROOT / "staticfiles").rglob("*")
+        if p.is_file()
+    ]
+
+    chosen = []
+    for rel in sorted(set(tracked) | set(static)):
+        if rel in NEVER_UPLOAD:
+            print(f"  refusing to upload {rel}")
+            continue
+        if (ROOT / rel).is_file():
+            chosen.append(rel)
+    return chosen
+
+
+def remote_manifest() -> dict[str, str]:
+    response = call("GET", f"/files/path{REMOTE_ROOT}/{MANIFEST_NAME}")
+    if response.status_code == 200:
+        try:
+            return json.loads(response.content.decode("utf-8"))
+        except ValueError:
+            print("  manifest on host is unreadable; treating as a full sync")
+    elif response.status_code != 404:
+        print(f"  manifest fetch returned {response.status_code}; full sync")
+    return {}
+
+
+def upload(rel: str) -> None:
+    target = f"{REMOTE_ROOT}/{rel}"
+    with open(ROOT / rel, "rb") as handle:
+        response = call(
+            "POST", f"/files/path{target}", files={"content": (Path(rel).name, handle)}
+        )
+    if response.status_code not in (200, 201):
+        raise SystemExit(
+            f"upload of {rel} failed: {response.status_code} {response.text[:300]}"
+        )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--all", action="store_true", help="ignore the manifest")
+    parser.add_argument("--dry-run", action="store_true", help="say what would go")
+    parser.add_argument("--no-reload", action="store_true")
+    args = parser.parse_args()
+
+    if not USERNAME or not TOKEN:
+        print("Set PA_USERNAME and PA_API_TOKEN.", file=sys.stderr)
+        return 2
+
+    print(f"target: {USERNAME}@{HOST}  ->  {REMOTE_ROOT}  (reload {DOMAIN})")
+
+    local = {rel: digest(ROOT / rel) for rel in files_to_consider()}
+    previous = {} if args.all else remote_manifest()
+
+    changed = [rel for rel, sha in local.items() if previous.get(rel) != sha]
+    gone = sorted(set(previous) - set(local))
+
+    print(f"{len(local)} files considered, {len(changed)} to upload")
+    if gone:
+        print(f"note: {len(gone)} file(s) no longer exist locally; left on the host")
+        for rel in gone[:10]:
+            print(f"  stale: {rel}")
+
+    if args.dry_run:
+        for rel in changed:
+            print(f"  would upload {rel}")
+        return 0
+
+    if not changed:
+        print("nothing changed.")
+    for index, rel in enumerate(changed, 1):
+        print(f"  [{index}/{len(changed)}] {rel}")
+        upload(rel)
+
+    # Written last, so a run that dies half way does not claim files it never
+    # sent - the next run simply re-uploads them.
+    if changed:
+        call(
+            "POST",
+            f"/files/path{REMOTE_ROOT}/{MANIFEST_NAME}",
+            files={"content": (MANIFEST_NAME, json.dumps(local, indent=0).encode())},
+        )
+
+    if not args.no_reload:
+        print(f"reloading {DOMAIN} ...")
+        response = call("POST", f"/webapps/{DOMAIN}/reload/")
+        if response.status_code not in (200, 201):
+            raise SystemExit(
+                f"reload failed: {response.status_code} {response.text[:300]}"
+            )
+        print("reloaded.")
+
+    if any(rel.startswith("tracker/migrations/") for rel in changed):
+        print(
+            "\n*** A MIGRATION CHANGED ***\n"
+            "The API cannot run commands, so this deploy did NOT migrate the\n"
+            "database. In a PythonAnywhere Bash console:\n\n"
+            f"    cd ~/tracker && source .env.sh && "
+            f".venv/bin/python manage.py migrate\n"
+        )
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

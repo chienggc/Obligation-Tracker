@@ -3,3 +3,4 @@
 # Local only; never installed on the host.
 pytest==9.2.0
 pytest-django==4.14.0
+requests==2.34.2

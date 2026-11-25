@@ -1,0 +1,75 @@
+# Push to main -> the live site is updated.
+#
+# A free PythonAnywhere account has no SSH, and the API cannot run a shell
+# command (a console made through the API does not start until somebody opens
+# it in a browser). So there is no `git pull` on the host. Instead CI builds
+# the static files and writes the changed files over the API, then reloads.
+#
+# Needs two repository secrets:
+#   PA_USERNAME   your PythonAnywhere username
+#   PA_API_TOKEN  Account page -> "API token" tab -> Create a new API token
+#
+# PA_API_TOKEN is NOT your password. It can be revoked on its own, and unlike
+# the password it cannot be used to sign in to the website.
+
+name: Deploy to PythonAnywhere
+
+on:
+  push:
+    branches: [main]
+    # Documentation and the workflows themselves change nothing on the host.
+    paths-ignore:
+      - "**/*.md"
+      - ".github/**"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Upload every file, ignoring the host manifest"
+        type: boolean
+        default: false
+
+# A second push while one deploy is mid-flight would interleave uploads.
+concurrency:
+  group: pythonanywhere-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          pip install requests
+
+      - name: Check it imports and the tests pass
+        env:
+          DJANGO_SECRET_KEY: ci-only-never-deployed
+        run: |
+          pip install pytest pytest-django
+          python -m pytest -q
+
+      - name: Build static files
+        # Must match the host exactly: ManifestStaticFilesStorage hashes every
+        # filename, and a manifest built with different settings would make
+        # every {% static %} tag point at a file that is not there.
+        env:
+          DJANGO_SECRET_KEY: ci-only-never-deployed
+          DJANGO_DEBUG: "0"
+          DJANGO_MANIFEST_STATIC: "1"
+        run: python manage.py collectstatic --noinput
+
+      - name: Upload changed files and reload
+        env:
+          PA_USERNAME: ${{ secrets.PA_USERNAME }}
+          PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+        run: |
+          python scripts/deploy_pythonanywhere.py \
+            ${{ github.event.inputs.full == 'true' && '--all' || '' }}

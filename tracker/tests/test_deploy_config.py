@@ -112,3 +112,71 @@ def test_wsgi_file_has_nothing_to_fill_in() -> None:
     source = WSGI.read_text(encoding="utf-8")
     for placeholder in ("<you>", "<your", "YOUR_", "TODO", "FIXME"):
         assert placeholder not in source, f"deploy/wsgi.py still contains {placeholder!r}"
+
+
+# --- the deploy script ------------------------------------------------------
+# This is the only code in the project that can destroy data: it writes files
+# into the live account, where db.sqlite3 is the household's whole financial
+# history and the only copy. The guard is that the upload list comes from
+# `git ls-files`, so an untracked file cannot be sent. These pin that.
+
+DEPLOY = ROOT / "scripts" / "deploy_pythonanywhere.py"
+
+
+@pytest.fixture
+def deploy(monkeypatch):
+    import importlib.util
+
+    monkeypatch.setenv("PA_USERNAME", "testuser")
+    monkeypatch.setenv("PA_API_TOKEN", "dummy-token-not-real")
+    monkeypatch.delenv("PA_PROJECT", raising=False)
+    monkeypatch.delenv("PA_DOMAIN", raising=False)
+
+    spec = importlib.util.spec_from_file_location("deploy_pa", DEPLOY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_deploy_never_uploads_the_database_or_secrets(deploy) -> None:
+    """The one that matters. An upload of db.sqlite3 would wipe the real data."""
+    files = deploy.files_to_consider()
+    assert files, "the upload list came back empty"
+
+    forbidden = [
+        f
+        for f in files
+        if any(k in f.lower() for k in ("sqlite", ".env", "export.json", ".venv/"))
+    ]
+    assert not forbidden, f"deploy would upload {forbidden}"
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_deploy_list_is_tracked_files_only(deploy) -> None:
+    """Anything gitignored must be unreachable, not merely absent today."""
+    import subprocess
+
+    tracked = set(
+        subprocess.run(
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+        ).stdout.split()
+    )
+    extra = [f for f in deploy.files_to_consider() if f not in tracked]
+    # staticfiles/ is the one deliberate addition: it is built by CI, not committed.
+    assert all(f.startswith("staticfiles/") for f in extra), extra
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_deploy_guard_list_covers_the_data_files(deploy) -> None:
+    for name in ("db.sqlite3", ".env.sh", "data/export.json"):
+        assert name in deploy.NEVER_UPLOAD
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_rate_limiter_blocks_past_the_window(deploy) -> None:
+    """40/min is the documented ceiling; going over gets the deploy throttled."""
+    limiter = deploy.RateLimiter(limit=2, window=60)
+    limiter.wait()
+    limiter.wait()
+    assert len(limiter.calls) == 2

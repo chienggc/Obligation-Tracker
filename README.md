@@ -97,6 +97,61 @@ to fill in is now derived from the account itself, because a half-substituted
 
 The site is then at `https://<you>.pythonanywhere.com`.
 
+### Updating the live site
+
+`.github/workflows/pythonanywhere-deploy.yml` does it on every push to `main`.
+
+There is no `git pull` on the host, and that is not an oversight: a free
+account has no SSH, and the API cannot run a shell command - a console created
+through the API does not actually start until somebody opens it in a browser.
+What the API *can* do is write files and reload the web app, so CI runs the
+tests, builds the static files, writes the changed ones over the API and
+reloads.
+
+Set two repository secrets (Settings -> Secrets and variables -> Actions):
+
+| Secret | Where it comes from |
+|---|---|
+| `PA_USERNAME` | your PythonAnywhere username |
+| `PA_API_TOKEN` | Account page -> **API token** tab -> *Create a new API token* |
+
+`PA_API_TOKEN` is not your password. It can be revoked on its own, and it
+cannot be used to sign in to the website - worth preferring wherever a token
+will do, since a secret in CI is a secret in more places than your head.
+
+To run it by hand, or to force a full upload after something has drifted:
+**Actions -> Deploy to PythonAnywhere -> Run workflow**, ticking *full*.
+
+Locally, the same script works:
+
+```bash
+PA_USERNAME=<you> PA_API_TOKEN=<token> python scripts/deploy_pythonanywhere.py --dry-run
+```
+
+**What it will not touch.** The upload list is `git ls-files` plus
+`staticfiles/`. `db.sqlite3`, `.env.sh` and `data/export.json` are gitignored,
+so the deploy cannot overwrite the live database or the secret key - and a
+test asserts it. That matters more than it looks: the database on the host is
+the only copy of the household's history.
+
+**Migrations are the exception.** Nothing in CI can run `migrate` on the host,
+so when a migration changes the deploy says so and stops short of it. Apply it
+once in a Bash console:
+
+```bash
+cd ~/tracker && source .env.sh && .venv/bin/python manage.py migrate
+```
+
+Then reload from the Web tab. This is rare - schema changes, not content.
+
+### Keeping the free app alive
+
+`.github/workflows/pythonanywhere-renew.yml` clicks "Run until 1 month from
+today" on a schedule, because a free web app expires monthly and there is no
+API for the expiry button - it is the one thing that genuinely needs the
+browser automation, and hence `PA_PASSWORD`. If PythonAnywhere ever adds 2FA
+to that account, this is what will break.
+
 ### Why the settings live in a shell file
 
 A scheduled task runs in a plain bash shell and inherits **nothing** from the
