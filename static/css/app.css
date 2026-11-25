@@ -103,9 +103,21 @@ main {
 @media (min-width: 820px) {
   .shell { flex-direction: row; }
   .tabbar { display: none; }
+  /* Sticky, and exactly ONE viewport tall. This was `position: static` with
+     `min-height: 100dvh`, and a flex item in a row stretches to the height of
+     the whole page - so on a 1,900px Items list the sidebar was 1,900px tall,
+     `.topbar-actions { margin-top: auto }` parked "+ Expense" at the bottom of
+     THAT, and the only way to reach the button was to scroll to the end of the
+     list. `height` rather than `min-height` is the part that matters. */
   .topbar {
-    position: static; border-bottom: none; border-right: 1px solid var(--border);
-    flex-direction: column; align-items: stretch; width: 220px; min-height: 100dvh;
+    position: sticky; top: 0; align-self: flex-start;
+    height: 100dvh; overflow-y: auto;
+    /* The base rule is `space-between`, which is right for a row on a phone
+       and wrong for a full-height column: it spread the logo, the button and
+       the nav across 860px of empty space. */
+    justify-content: flex-start;
+    border-bottom: none; border-right: 1px solid var(--border);
+    flex-direction: column; align-items: stretch; width: 220px;
     gap: 1rem; padding: 1rem;
   }
   .sidebar { display: flex; flex-direction: column; gap: 2px; }
@@ -117,7 +129,13 @@ main {
   .sidebar a[aria-current="page"] { background: var(--accent); color: var(--text); }
   .sidebar svg { width: 18px; height: 18px; }
   main { padding: 1.5rem 2rem 3rem; }
-  .topbar-actions { margin-top: auto; }
+  /* Source order is brand, nav, actions. On a phone the action belongs last
+     (thumb side); on a desktop it belongs directly under the logo, which is
+     where people look for it, so the three are reordered rather than moved. */
+  .brand { order: 1; }
+  .topbar-actions { order: 2; }
+  .sidebar { order: 3; }
+  .topbar-actions .btn { display: flex; width: 100%; }
 }
 
 /* --- cards and lists ------------------------------------------------------ */
@@ -147,7 +165,10 @@ main {
 .row-name { font-weight: 570; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .row-meta { color: var(--muted); font-size: .78rem; margin-top: .15rem; }
 .row-side { text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.row-amount { font-weight: 600; white-space: nowrap; }
+.row-amount { display: block; font-weight: 600; white-space: nowrap; }
+/* Same size and colour as .row-meta on the left, so the two secondary lines
+   read as one band across the row rather than competing with the amount. */
+.row-date { display: block; color: var(--muted); font-size: .78rem; margin-top: .15rem; white-space: nowrap; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: .45rem; flex-shrink: 0; background: var(--muted); }
 .dot.critical { background: var(--critical); }

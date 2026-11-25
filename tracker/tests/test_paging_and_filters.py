@@ -461,3 +461,49 @@ def test_category_choice_survives_a_payer_change(client_in, household):
     assert response.context["count"] == 3
     # The pills must carry the categories, or switching payer resets the filter.
     assert "cat=food" in response.content.decode()
+
+
+def test_each_item_row_shows_its_date(client_in, household):
+    """The date belongs on the row, under the amount.
+
+    Scanning a log of spending, "how much" and "when" are the two questions;
+    the left-hand meta line was already carrying status, type, category and
+    payer, so the date goes on the right under the amount instead.
+    """
+    Item.objects.create(
+        household=household,
+        name="Apiary",
+        type="payment",
+        status="settled",
+        currency="SGD",
+        amount=Decimal("16.00"),
+        frequency="none",
+        start_date=date(2026, 11, 8),
+        next_date=date(2026, 11, 8),
+    )
+
+    html = client_in.get(reverse("item_list")).content.decode()
+
+    assert "8 Nov 2026" in html
+    # Specifically in the right-hand column, not merely somewhere on the page.
+    assert re.search(
+        r'class="row-side".*?8 Nov 2026', html, re.S
+    ), "the date is on the page but not inside .row-side"
+
+
+def test_a_row_without_an_amount_still_shows_its_date(client_in, household):
+    """The date sits outside the amount check, so an amountless row keeps it."""
+    Item.objects.create(
+        household=household,
+        name="Passport renewal",
+        type="expiration",
+        status="active",
+        currency="SGD",
+        amount=None,
+        frequency="none",
+        start_date=date(2026, 12, 1),
+        next_date=date(2026, 12, 1),
+    )
+
+    html = client_in.get(reverse("item_list")).content.decode()
+    assert "1 Dec 2026" in html

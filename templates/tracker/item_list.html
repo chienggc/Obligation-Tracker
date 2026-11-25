@@ -68,9 +68,21 @@
                 {% if row.item.auto_pay %} · <span class="tag auto">auto</span>{% endif %}
               </div>
             </div>
-            {% if row.item.amount is not None %}
-              <div class="row-side"><span class="row-amount">{{ row.item.amount|money:row.item.currency }}</span></div>
-            {% endif %}
+            {% comment %}
+            The date sits under the amount rather than in .row-meta on the
+            left: it is the second thing scanned after "how much", and the
+            left line is already carrying status, type, category and payer.
+            Outside the amount check, so a row with no amount still shows when
+            it happened.
+            {% endcomment %}
+            <div class="row-side">
+              {% if row.item.amount is not None %}
+                <span class="row-amount">{{ row.item.amount|money:row.item.currency }}</span>
+              {% endif %}
+              {% if row.item.next_date %}
+                <span class="row-date">{{ row.item.next_date|date:"j M Y" }}</span>
+              {% endif %}
+            </div>
           </a>
         {% endfor %}
       </div>
