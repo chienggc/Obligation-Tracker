@@ -473,3 +473,21 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-hei
   .settle-action { width: 100%; }
   .settle-action .btn { width: 100%; }
 }
+
+/* Two filter groups on one line: the choice of person on the left where
+   reading starts, the status pushed to the right so the two never read as
+   one run-on row of six pills. */
+.filter-groups { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-start; }
+.filter-group { display: flex; flex-direction: column; gap: .35rem; }
+.filter-group-end { margin-left: auto; }
+.filter-label {
+  font-size: .72rem; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* On a phone there is no room to push anything right, and a label sitting
+   above its own pills is clearer than two columns squeezed side by side. */
+@media (max-width: 560px) {
+  .filter-group-end { margin-left: 0; }
+  .filter-group { width: 100%; }
+}

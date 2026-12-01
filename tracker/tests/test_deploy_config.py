@@ -216,3 +216,34 @@ def test_an_email_is_not_accepted_as_the_username(deploy) -> None:
     assert deploy.looks_like_a_username("someone@example.com") is False
     assert deploy.looks_like_a_username("") is False
     assert deploy.looks_like_a_username("has space") is False
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_reload_is_an_api_call_not_a_browser(deploy) -> None:
+    """Worth pinning: the renew workflow drives Playwright, and it would be
+    easy to assume reloading needs the same. It does not - reload has an
+    endpoint, so it uses a revocable token and cannot break on a markup
+    change."""
+    assert callable(deploy.reload_web_app)
+
+    source = DEPLOY.read_text(encoding="utf-8")
+    assert "/webapps/" in source and "/reload/" in source
+    for browser in ("playwright", "selenium", "webdriver"):
+        assert browser not in source.lower()
+
+
+def test_both_pythonanywhere_workflows_share_a_concurrency_group() -> None:
+    """A reload fired while a deploy is mid-upload would restart the app onto
+    half-written files - the one state neither workflow intends."""
+    import re
+
+    groups = []
+    for name in ("pythonanywhere-deploy.yml", "pythonanywhere-reload.yml"):
+        path = ROOT / ".github" / "workflows" / name
+        if not path.exists():
+            pytest.skip(f"{name} not present")
+        found = re.search(r"concurrency:\s*\n\s*group:\s*(\S+)", path.read_text(encoding="utf-8"))
+        assert found, f"{name} has no concurrency group"
+        groups.append(found.group(1))
+
+    assert groups[0] == groups[1], f"different groups: {groups}"

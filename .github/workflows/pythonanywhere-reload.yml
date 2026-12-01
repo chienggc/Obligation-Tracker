@@ -1,0 +1,43 @@
+# Reload the web app, and nothing else. One click, a few seconds.
+#
+# For the step after applying a migration by hand: the deploy that carried it
+# uploaded the files and then deliberately refused to reload, so that the site
+# kept serving code that worked against the old database. Once `migrate` has
+# run, this picks the new code up.
+#
+# Reloading is an API call, not a button - no browser, and a revocable token
+# rather than the account password. The renew workflow drives Playwright only
+# because the web app EXPIRY button has no API endpoint; this one does:
+#
+#     POST /api/v0/user/{username}/webapps/{domain}/reload/
+#
+# Uses the same PA_USERNAME and PA_API_TOKEN secrets as the deploy.
+
+name: Reload PythonAnywhere
+
+on:
+  workflow_dispatch:
+
+# Never reload while a deploy is mid-upload: half the files on disk picked up
+# by a restart is the one state neither workflow intends.
+concurrency:
+  group: pythonanywhere-deploy
+  cancel-in-progress: false
+
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - run: pip install requests
+
+      - name: Reload
+        env:
+          PA_USERNAME: ${{ secrets.PA_USERNAME }}
+          PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+        run: python scripts/deploy_pythonanywhere.py --reload-only

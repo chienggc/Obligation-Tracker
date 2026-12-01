@@ -210,7 +210,10 @@ def test_pending_and_settled_filters(client_in, household):
 
     pending = client_in.get(reverse("settle"), {"state": "pending"}).context["rows"]
     settled = client_in.get(reverse("settle"), {"state": "settled"}).context["rows"]
-    everything = client_in.get(reverse("settle"), {"state": "all"}).context["rows"]
+    # Both toggles on is what "All" used to mean.
+    everything = client_in.get(
+        reverse("settle"), {"state": ["pending", "settled"]}
+    ).context["rows"]
 
     assert [r["item"].name for r in pending] == ["Taxi"]
     assert [r["item"].name for r in settled] == ["Dinner"]
@@ -249,3 +252,64 @@ def test_signed_out_is_redirected(client, db):
     response = client.get(reverse("settle"))
     assert response.status_code == 302
     assert "/login/" in response["Location"]
+
+
+# --- the filter toggles ------------------------------------------------------
+
+
+def test_the_page_opens_on_both_people_and_outstanding_only(client_in, household):
+    """The question the page exists to answer, before anyone touches it."""
+    response = client_in.get(reverse("settle"))
+    assert [o["label"] for o in response.context["payer_options"]] == ["Choon", "Yasmin"]
+    assert all(o["on"] for o in response.context["payer_options"])
+
+    states = {o["label"]: o["on"] for o in response.context["state_options"]}
+    assert states == {"Pending": True, "Settled": False}
+
+
+def test_clicking_an_unselected_person_turns_both_on(client_in, household):
+    """What the toggles are for: from one person back to both, in one tap."""
+    response = client_in.get(reverse("settle"), {"who": "Yasmin"})
+    options = {o["label"]: o for o in response.context["payer_options"]}
+
+    assert options["Yasmin"]["on"] is True
+    assert options["Choon"]["on"] is False
+    # Choon's link adds Choon rather than replacing Yasmin.
+    assert "who=Choon" in options["Choon"]["url"]
+    assert "who=Yasmin" in options["Choon"]["url"]
+
+
+def test_the_last_toggle_cannot_be_turned_off(client_in, household):
+    """An empty filter shows an empty page, which nobody is ever asking for."""
+    response = client_in.get(reverse("settle"), {"who": "Yasmin"})
+    options = {o["label"]: o for o in response.context["payer_options"]}
+
+    # Clicking the only one left goes back to both, rather than to nothing.
+    assert "who=Choon" in options["Yasmin"]["url"]
+    assert "who=Yasmin" in options["Yasmin"]["url"]
+
+
+def test_the_same_holds_for_status(client_in, household):
+    response = client_in.get(reverse("settle"), {"state": "settled"})
+    options = {o["label"]: o for o in response.context["state_options"]}
+
+    assert options["Settled"]["on"] is True
+    assert options["Pending"]["on"] is False
+    assert "state=pending" in options["Pending"]["url"]
+    assert "state=settled" in options["Pending"]["url"]
+
+
+def test_an_unknown_filter_value_falls_back(client_in, household):
+    """A hand-edited or stale URL must not produce an empty page."""
+    response = client_in.get(reverse("settle"), {"who": "Nobody", "state": "nonsense"})
+    assert all(o["on"] for o in response.context["payer_options"])
+    states = {o["label"]: o["on"] for o in response.context["state_options"]}
+    assert states == {"Pending": True, "Settled": False}
+
+
+def test_both_and_all_pills_are_gone(client_in, household):
+    """They only ever said what two toggles say by being on together."""
+    html = client_in.get(reverse("settle")).content.decode()
+    assert ">Both<" not in html
+    assert ">All<" not in html
+    assert "Who owes" in html and "Status" in html

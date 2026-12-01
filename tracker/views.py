@@ -902,31 +902,72 @@ def _debt_rows(household) -> list[dict]:
     return rows
 
 
+SETTLE_STATES = ("pending", "settled")
+SETTLE_STATE_LABELS = (("pending", "Pending"), ("settled", "Settled"))
+
+
+def _chosen(requested, allowed, default) -> list[str]:
+    """The valid values asked for, in a fixed order, or the default.
+
+    Order comes from `allowed` rather than the query string, so two URLs that
+    select the same things are the same page.
+    """
+    asked = {value for value in requested if value in allowed}
+    return [value for value in allowed if value in asked] or list(default)
+
+
+def _toggled(current, value, allowed) -> list[str]:
+    """`current` with `value` turned on or off, never leaving it empty.
+
+    Clicking the only thing still selected turns everything back on instead
+    of nothing. Every tap should change what is on screen, and an empty set
+    shows an empty page - which nobody is ever asking for.
+    """
+    if value in current:
+        rest = [v for v in allowed if v in current and v != value]
+        return rest or list(allowed)
+    return [v for v in allowed if v in current or v == value]
+
+
+def _settle_query(payers, states) -> str:
+    from urllib.parse import urlencode
+
+    return "?" + urlencode(
+        [("who", p) for p in payers] + [("state", s) for s in states]
+    )
+
+
 @login_required
 def settle(request: HttpRequest) -> HttpResponse:
     """What the two of them owe each other, and what has been paid back."""
     household = household_for(request.user)
 
-    who = _resolve_payer(request.GET.get("who") or "", PAYERS)
-    state = request.GET.get("state") or "pending"
-    if state not in {"pending", "settled", "all"}:
-        state = "pending"
+    # Both filters are the same shape: independent toggles, never all off.
+    # "Both" and "All" used to be separate pills, but they only ever said
+    # what two toggles already say by being on together.
+    selected = _chosen(
+        (_resolve_payer(v, PAYERS) for v in request.GET.getlist("who")),
+        PAYERS,
+        default=PAYERS,
+    )
+    # Opening the page should answer "what do we owe each other", so the
+    # history is off until asked for.
+    states = _chosen(request.GET.getlist("state"), SETTLE_STATES, default=("pending",))
 
     everything = _debt_rows(household)
 
     # The headline totals are always the OUTSTANDING ones, whatever the list
-    # below is filtered to. A balance that moved when you clicked "settled"
+    # below is filtered to. A balance that moved when you clicked "Settled"
     # would be describing the filter rather than the money.
     outstanding = [r["debt"] for r in everything if r["settlement"] is None]
     summary = summarise(outstanding)
 
-    rows = everything
-    if who:
-        rows = [r for r in rows if r["debt"].debtor == who]
-    if state == "pending":
-        rows = [r for r in rows if r["settlement"] is None]
-    elif state == "settled":
-        rows = [r for r in rows if r["settlement"] is not None]
+    rows = [
+        r
+        for r in everything
+        if r["debt"].debtor in selected
+        and ("settled" if r["settlement"] else "pending") in states
+    ]
 
     page = _paginate(rows, request, scope="settle")
 
@@ -937,9 +978,24 @@ def settle(request: HttpRequest) -> HttpResponse:
             "rows": page["rows"],
             "pager": page,
             "summary": summary,
-            "who": who,
-            "state": state,
-            "payers": list(PAYERS),
+            "payer_options": [
+                {
+                    "label": payer,
+                    "on": payer in selected,
+                    "url": _settle_query(_toggled(selected, payer, PAYERS), states),
+                }
+                for payer in PAYERS
+            ],
+            "state_options": [
+                {
+                    "label": label,
+                    "on": value in states,
+                    "url": _settle_query(
+                        selected, _toggled(states, value, SETTLE_STATES)
+                    ),
+                }
+                for value, label in SETTLE_STATE_LABELS
+            ],
             "pending_count": sum(1 for r in everything if r["settlement"] is None),
             "total_count": len(everything),
         },

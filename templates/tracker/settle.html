@@ -49,17 +49,33 @@ filter rather than the money.
 
 <div class="card">
   <div class="card-body">
-    <div class="pills">
-      <a class="pill {% if not who %}on{% endif %}" href="?state={{ state }}">Both</a>
-      {% for p in payers %}
-        <a class="pill {% if who == p %}on{% endif %}" href="?state={{ state }}&who={{ p }}">{{ p }} owes</a>
-      {% endfor %}
-    </div>
+    {% comment %}
+    Two groups of independent toggles, never all off. There is no "Both" and
+    no "All" because having both on already says that, and a pill that
+    duplicates a state the others can express is one more thing to read.
+    {% endcomment %}
+    <div class="filter-groups">
+      <div class="filter-group">
+        <span class="filter-label">Who owes</span>
+        <div class="pills">
+          {% for option in payer_options %}
+            <a class="pill {% if option.on %}on{% endif %}"
+               href="{{ option.url }}"
+               aria-pressed="{% if option.on %}true{% else %}false{% endif %}">{{ option.label }}</a>
+          {% endfor %}
+        </div>
+      </div>
 
-    <div class="pills">
-      <a class="pill {% if state == 'pending' %}on{% endif %}" href="?state=pending{% if who %}&who={{ who }}{% endif %}">Pending</a>
-      <a class="pill {% if state == 'settled' %}on{% endif %}" href="?state=settled{% if who %}&who={{ who }}{% endif %}">Settled</a>
-      <a class="pill {% if state == 'all' %}on{% endif %}" href="?state=all{% if who %}&who={{ who }}{% endif %}">All</a>
+      <div class="filter-group filter-group-end">
+        <span class="filter-label">Status</span>
+        <div class="pills">
+          {% for option in state_options %}
+            <a class="pill {% if option.on %}on{% endif %}"
+               href="{{ option.url }}"
+               aria-pressed="{% if option.on %}true{% else %}false{% endif %}">{{ option.label }}</a>
+          {% endfor %}
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -122,11 +138,7 @@ filter rather than the money.
       </div>
       {% include "tracker/_pagination.html" with pager=pager %}
     {% else %}
-      <p class="empty">
-        {% if state == 'pending' %}Nothing outstanding here.
-        {% elif state == 'settled' %}Nothing settled yet.
-        {% else %}No shared costs to settle.{% endif %}
-      </p>
+      <p class="empty">Nothing matches those filters.</p>
     {% endif %}
   </div>
 </div>

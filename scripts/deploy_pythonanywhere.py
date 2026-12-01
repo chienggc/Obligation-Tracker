@@ -173,6 +173,29 @@ def upload(rel: str) -> None:
         )
 
 
+def reload_web_app() -> int:
+    """Make the web app pick up whatever is now on disk.
+
+    An ordinary API call - nothing here needs a browser. The renew workflow
+    drives one only because the expiry button has no endpoint; reload does,
+    and using it means a revocable token rather than the account password,
+    and nothing that breaks when PythonAnywhere changes their HTML.
+
+    Returns a process exit code rather than raising, since it is also the
+    whole of `--reload-only`.
+    """
+    print(f"reloading {DOMAIN} ...")
+    response = call("POST", f"/webapps/{DOMAIN}/reload/")
+    if response.status_code not in (200, 201):
+        print(
+            f"reload failed: {response.status_code} {response.text[:300]}",
+            file=sys.stderr,
+        )
+        return 1
+    print("reloaded.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--all", action="store_true", help="ignore the manifest")
@@ -185,6 +208,11 @@ def main() -> int:
             "reload even though a migration is among the changed files, "
             "because it has already been applied on the host by hand"
         ),
+    )
+    parser.add_argument(
+        "--reload-only",
+        action="store_true",
+        help="upload nothing; just reload the web app",
     )
     args = parser.parse_args()
 
@@ -209,6 +237,14 @@ def main() -> int:
         return 2
 
     print(f"target: {USERNAME}@{HOST}  ->  {REMOTE_ROOT}  (reload {DOMAIN})")
+
+    # The step after applying a migration by hand. The files are already on
+    # the host - the deploy that carried them refused to reload precisely so
+    # the site would keep serving working code - so all that is left is to
+    # pick them up. Reloading is an API call, not a button: nothing here needs
+    # a browser.
+    if args.reload_only:
+        return reload_web_app()
 
     local = {rel: digest(ROOT / rel) for rel in files_to_consider()}
     previous = {} if args.all else remote_manifest()
@@ -266,13 +302,7 @@ def main() -> int:
         return 1
 
     if not args.no_reload:
-        print(f"reloading {DOMAIN} ...")
-        response = call("POST", f"/webapps/{DOMAIN}/reload/")
-        if response.status_code not in (200, 201):
-            raise SystemExit(
-                f"reload failed: {response.status_code} {response.text[:300]}"
-            )
-        print("reloaded.")
+        return reload_web_app()
 
     return 0
 
