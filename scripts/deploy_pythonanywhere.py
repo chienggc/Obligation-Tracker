@@ -60,6 +60,20 @@ NEVER_UPLOAD = (
 )
 
 
+MIGRATIONS_PREFIX = "tracker/migrations/"
+
+
+def needs_migration(changed) -> bool:
+    """Whether anything being uploaded is a migration.
+
+    Worth its own name because the consequence is the whole reason this
+    script does not always reload: new code against an un-migrated database
+    is a missing table on every page, and that symptom looks nothing like its
+    cause, which was a deploy that reported success.
+    """
+    return any(str(rel).startswith(MIGRATIONS_PREFIX) for rel in changed)
+
+
 class RateLimiter:
     """40 requests a minute, per the API docs. Sleeps only when it must."""
 
@@ -152,6 +166,14 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="ignore the manifest")
     parser.add_argument("--dry-run", action="store_true", help="say what would go")
     parser.add_argument("--no-reload", action="store_true")
+    parser.add_argument(
+        "--assume-migrated",
+        action="store_true",
+        help=(
+            "reload even though a migration is among the changed files, "
+            "because it has already been applied on the host by hand"
+        ),
+    )
     args = parser.parse_args()
 
     if not USERNAME or not TOKEN:
@@ -192,6 +214,29 @@ def main() -> int:
             files={"content": (MANIFEST_NAME, json.dumps(local, indent=0).encode())},
         )
 
+    # The one case where finishing the job would break the site. New code
+    # against an un-migrated database is a missing table on every page, and
+    # the API cannot run `migrate`. PythonAnywhere keeps serving the code it
+    # already holds in memory until the app is reloaded - so the files go up,
+    # the reload does not happen, and the live site carries on untouched on
+    # the old code until the migration is applied by hand.
+    if needs_migration(changed) and not args.assume_migrated:
+        print(
+            "\n*** A MIGRATION CHANGED - NOT RELOADING ***\n\n"
+            "The files are uploaded. The site is still serving the previous\n"
+            "code and is unaffected, which is deliberate: reloading now would\n"
+            "run new code against an old database.\n\n"
+            "Apply it in a PythonAnywhere Bash console:\n\n"
+            "    cd ~/tracker && source .env.sh && "
+            ".venv/bin/python manage.py migrate\n\n"
+            "Then press Reload on the Web tab, or re-run this workflow, which\n"
+            "will find nothing to upload and simply reload.\n"
+        )
+        # Non-zero, so the run goes red and GitHub says so. A green
+        # "deployed" that quietly left the site on old code is worse than a
+        # failure that tells you exactly what to type.
+        return 1
+
     if not args.no_reload:
         print(f"reloading {DOMAIN} ...")
         response = call("POST", f"/webapps/{DOMAIN}/reload/")
@@ -200,15 +245,6 @@ def main() -> int:
                 f"reload failed: {response.status_code} {response.text[:300]}"
             )
         print("reloaded.")
-
-    if any(rel.startswith("tracker/migrations/") for rel in changed):
-        print(
-            "\n*** A MIGRATION CHANGED ***\n"
-            "The API cannot run commands, so this deploy did NOT migrate the\n"
-            "database. In a PythonAnywhere Bash console:\n\n"
-            f"    cd ~/tracker && source .env.sh && "
-            f".venv/bin/python manage.py migrate\n"
-        )
 
     return 0
 

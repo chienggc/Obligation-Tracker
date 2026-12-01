@@ -180,3 +180,24 @@ def test_rate_limiter_blocks_past_the_window(deploy) -> None:
     limiter.wait()
     limiter.wait()
     assert len(limiter.calls) == 2
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_a_migration_stops_the_reload(deploy) -> None:
+    """The site keeps serving old code until the migration is applied.
+
+    Reloading first would run new code against an old database - a missing
+    table on every page - and the API cannot run `migrate`, so the deploy
+    cannot fix what it would have broken.
+    """
+    assert deploy.needs_migration(["tracker/migrations/0005_thing.py"]) is True
+    assert deploy.needs_migration(["tracker/views.py", "static/css/app.css"]) is False
+    assert deploy.needs_migration([]) is False
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_migrations_live_where_the_deploy_looks_for_them(deploy) -> None:
+    """A rename of the app would otherwise silently disable the check."""
+    migrations = ROOT / deploy.MIGRATIONS_PREFIX
+    assert migrations.is_dir(), f"{migrations} is not where migrations live"
+    assert list(migrations.glob("0001_*.py")), "no initial migration found"

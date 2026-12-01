@@ -134,15 +134,21 @@ so the deploy cannot overwrite the live database or the secret key - and a
 test asserts it. That matters more than it looks: the database on the host is
 the only copy of the household's history.
 
-**Migrations are the exception.** Nothing in CI can run `migrate` on the host,
-so when a migration changes the deploy says so and stops short of it. Apply it
-once in a Bash console:
+**Migrations are the exception, and the deploy stops rather than guessing.**
+Nothing in CI can run `migrate` on the host. New code against an un-migrated
+database is a missing table on every page, so when a migration is among the
+changed files the deploy uploads everything and then **deliberately does not
+reload**, failing the run instead. PythonAnywhere keeps serving the code it
+already holds in memory, so the live site carries on untouched on the old code
+until you apply the migration:
 
 ```bash
 cd ~/tracker && source .env.sh && .venv/bin/python manage.py migrate
 ```
 
-Then reload from the Web tab. This is rare - schema changes, not content.
+Then press Reload on the Web tab, or re-run the workflow, which will find
+nothing to upload and simply reload. This is rare - schema changes, not
+content.
 
 ### Keeping the free app alive
 
