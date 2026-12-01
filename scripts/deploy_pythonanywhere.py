@@ -29,6 +29,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -58,6 +59,17 @@ NEVER_UPLOAD = (
     ".env.sh",
     "data/export.json",
 )
+
+
+#: PythonAnywhere usernames are a short alphanumeric handle. The check exists
+#: because the website's login box accepts an email as well, so the same
+#: secret can look correct to a human and be useless to the API - which would
+#: otherwise show up as 212 consecutive 404s rather than as one wrong value.
+USERNAME_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def looks_like_a_username(value: str) -> bool:
+    return bool(USERNAME_SHAPE.match(value or ""))
 
 
 MIGRATIONS_PREFIX = "tracker/migrations/"
@@ -178,6 +190,22 @@ def main() -> int:
 
     if not USERNAME or not TOKEN:
         print("Set PA_USERNAME and PA_API_TOKEN.", file=sys.stderr)
+        return 2
+
+    if not looks_like_a_username(USERNAME):
+        print(
+            f"PA_USERNAME is {USERNAME!r}, which is not a PythonAnywhere "
+            f"username.\n"
+            f"\n"
+            f"The website's login box takes 'Username or email address', so an "
+            f"email\nworks there - but the API addresses an account by "
+            f"username only, and\nevery path here is built from it:\n"
+            f"\n"
+            f"    /api/v0/user/<username>/files/path/home/<username>/tracker/...\n"
+            f"\n"
+            f"Use the short name, the one in your dashboard URL.",
+            file=sys.stderr,
+        )
         return 2
 
     print(f"target: {USERNAME}@{HOST}  ->  {REMOTE_ROOT}  (reload {DOMAIN})")

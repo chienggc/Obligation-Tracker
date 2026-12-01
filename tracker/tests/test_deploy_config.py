@@ -201,3 +201,18 @@ def test_migrations_live_where_the_deploy_looks_for_them(deploy) -> None:
     migrations = ROOT / deploy.MIGRATIONS_PREFIX
     assert migrations.is_dir(), f"{migrations} is not where migrations live"
     assert list(migrations.glob("0001_*.py")), "no initial migration found"
+
+
+@pytest.mark.skipif(not DEPLOY.exists(), reason="deploy script not present")
+def test_an_email_is_not_accepted_as_the_username(deploy) -> None:
+    """The same secret can be right for the website and wrong for the API.
+
+    PythonAnywhere's login box takes "Username or email address", so an email
+    there is correct. The API addresses accounts by username only, and every
+    path is built from it - so the wrong one is 212 consecutive 404s rather
+    than one legible error.
+    """
+    assert deploy.looks_like_a_username("codecatalyst") is True
+    assert deploy.looks_like_a_username("someone@example.com") is False
+    assert deploy.looks_like_a_username("") is False
+    assert deploy.looks_like_a_username("has space") is False
