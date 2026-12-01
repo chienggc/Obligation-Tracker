@@ -48,6 +48,10 @@ DEFAULT_CATEGORIES = [
     ("other", "Other", "tag", "gray"),
 ]
 
+#: What the quick expense form opens on. Most entries are meals - the same
+#: reasoning as DEFAULT_PAYER, and the same small saving repeated daily.
+DEFAULT_CATEGORY_SLUG = "food"
+
 
 def ensure_categories(household: Household) -> int:
     """Seeds the starter categories. Safe to re-run."""

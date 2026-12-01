@@ -48,6 +48,24 @@ def check_split_payer(form, payer: str) -> bool:
     return True
 
 
+
+def date_widget() -> forms.DateInput:
+    """A native date picker that actually shows the value it was given.
+
+    `<input type="date">` takes YYYY-MM-DD and nothing else, whatever the
+    locale - the browser then displays it in the reader's own format. Django
+    localises on the way out instead, and with LANGUAGE_CODE "en-gb" that
+    emits `value="01/12/2026"`, which the browser cannot parse and renders as
+    an empty box.
+
+    The nasty part is how it looks: the value is right there in the HTML, so
+    the server looks correct and only the screen is wrong. It made the quick
+    expense form appear to have no default date, and made every item edit
+    start with its due date blank.
+    """
+    return forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+
+
 SPLIT_SOLO = "solo"
 SPLIT_EVEN = "even"
 SPLIT_CUSTOM = "custom"
@@ -179,8 +197,8 @@ class ItemForm(KnownPayersMixin, forms.ModelForm):
             "notes",
         ]
         widgets = {
-            "next_date": forms.DateInput(attrs={"type": "date"}),
-            "expiry_date": forms.DateInput(attrs={"type": "date"}),
+            "next_date": date_widget(),
+            "expiry_date": date_widget(),
             "description": forms.Textarea(attrs={"rows": 2}),
             "notes": forms.Textarea(attrs={"rows": 3}),
             "amount": forms.NumberInput(attrs={"step": "0.01", "inputmode": "decimal"}),
@@ -314,7 +332,7 @@ class QuickExpenseForm(KnownPayersMixin, forms.Form):
     name = forms.CharField(max_length=200, label="What")
     amount = forms.DecimalField(max_digits=14, decimal_places=2, label="How much")
     currency = forms.ChoiceField(initial="SGD")
-    spent_on = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), label="When")
+    spent_on = forms.DateField(widget=date_widget(), label="When")
     category = forms.ModelChoiceField(queryset=Category.objects.none(), required=False)
     split_mode = forms.ChoiceField(
         choices=SPLIT_CHOICES, initial=SPLIT_SOLO, widget=forms.RadioSelect
@@ -339,6 +357,17 @@ class QuickExpenseForm(KnownPayersMixin, forms.Form):
             self.fields["category"].queryset = Category.objects.filter(
                 household=household
             )
+            # Opens on the category most entries use, so the common case is
+            # one less tap. Only here, not on the full item form: defaulting
+            # an insurance policy or a loan to Food & Dining would be wrong.
+            if not self.is_bound and not self.initial.get("category"):
+                from .services import DEFAULT_CATEGORY_SLUG
+
+                default = Category.objects.filter(
+                    household=household, slug=DEFAULT_CATEGORY_SLUG
+                ).first()
+                if default is not None:
+                    self.fields["category"].initial = default.pk
 
     def clean(self):
         cleaned = super().clean()
