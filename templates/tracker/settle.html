@@ -61,21 +61,6 @@ filter rather than the money.
       <a class="pill {% if state == 'settled' %}on{% endif %}" href="?state=settled{% if who %}&who={{ who }}{% endif %}">Settled</a>
       <a class="pill {% if state == 'all' %}on{% endif %}" href="?state=all{% if who %}&who={{ who }}{% endif %}">All</a>
     </div>
-
-    {% if bulk %}
-      <div class="btn-row settle-all">
-        {% for b in bulk %}
-          <form method="post" action="{% url 'settle_all' %}">
-            {% csrf_token %}
-            <input type="hidden" name="debtor" value="{{ b.debtor }}">
-            <input type="hidden" name="currency" value="{{ b.currency }}">
-            <button class="btn primary" type="submit">
-              {{ b.debtor }} paid it all · {{ b.amount|money:b.currency }}
-            </button>
-          </form>
-        {% endfor %}
-      </div>
-    {% endif %}
   </div>
 </div>
 
@@ -84,26 +69,33 @@ filter rather than the money.
     {% if rows %}
       <div class="rows">
         {% for row in rows %}
+          {% comment %}
+          One debt, one line, one button: "Yasmin · rice · SGD -5.00 · Paid".
+          The figure is the share owed, not the bill - the bill is context and
+          sits in the smaller line, because what is owed is the number anybody
+          opening this page came to see.
+          {% endcomment %}
           <div class="row settle-row">
             <div class="row-main">
               <div class="row-name">
+                <span class="owes-who">{{ row.debt.debtor }}</span>
                 <a href="{{ row.item.get_absolute_url }}">{{ row.item.name }}</a>
               </div>
               <div class="row-meta">
-                {{ row.debt.debtor }} owes {{ row.debt.creditor }}
+                owes {{ row.debt.creditor }}
+                · {{ row.item.next_date|date:"j M Y" }}
+                · share of {{ row.item.amount|money:row.item.currency }}
                 {% if row.item.category %} · {{ row.item.category.name }}{% endif %}
-                · {{ row.item.amount|money:row.item.currency }} shared
                 {% if row.settlement %}
-                  · <span class="tag paid">settled {{ row.settlement.settled_on|date:"j M" }}</span>
+                  · <span class="tag paid">paid {{ row.settlement.settled_on|date:"j M" }}</span>
                 {% endif %}
               </div>
             </div>
 
             <div class="row-side">
-              <span class="row-amount {% if row.settlement %}muted{% endif %}">
-                {{ row.debt.amount|money:row.debt.currency }}
+              <span class="row-amount owed {% if row.settlement %}is-settled{% endif %}">
+                {{ row.debt.currency }} &minus;{{ row.debt.amount|plain }}
               </span>
-              <span class="row-date">{{ row.item.next_date|date:"j M Y" }}</span>
             </div>
 
             <div class="settle-action">
@@ -121,7 +113,7 @@ filter rather than the money.
                 <form method="post" action="{% url 'settle_mark' row.item.pk %}">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                  <button class="btn small primary" type="submit">Settle</button>
+                  <button class="btn small primary" type="submit">Paid</button>
                 </form>
               {% endif %}
             </div>

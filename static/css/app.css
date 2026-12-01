@@ -438,17 +438,28 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-hei
 .balance-amount { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .balance-detail { margin-top: .2rem; }
 
-.settle-all { margin-top: .75rem; }
-
 /* The action sits outside .row-main/.row-side rather than inside, so the
    amount column stays aligned with the Items list and the button does not
    shrink the name on a narrow screen. */
 .settle-row { align-items: center; gap: .6rem; }
+.settle-row .row-name { display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
 .settle-row .row-name a { text-decoration: none; color: inherit; }
 .settle-row .row-name a:hover { text-decoration: underline; }
 .settle-action { flex-shrink: 0; }
 .settle-action form { margin: 0; }
-.row-amount.muted { color: var(--muted); font-weight: 550; }
+
+/* Who owes, in front of what they owe it for - the row reads as a sentence
+   rather than as a table cell: "Yasmin · rice · SGD -5.00". */
+.owes-who {
+  font-size: .72rem; font-weight: 600; letter-spacing: .02em;
+  padding: .1rem .4rem; border-radius: 6px;
+  background: var(--accent); color: var(--text);
+}
+
+/* Negative, because it is money leaving whoever owes it. Coloured like a
+   split rather than like an error: owing your partner for lunch is routine. */
+.row-amount.owed { color: var(--split); }
+.row-amount.owed.is-settled { color: var(--muted); font-weight: 550; }
 
 .tag.paid { color: var(--normal); }
 

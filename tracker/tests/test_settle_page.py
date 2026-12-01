@@ -217,44 +217,6 @@ def test_pending_and_settled_filters(client_in, household):
     assert len(everything) == 2
 
 
-# --- settle all --------------------------------------------------------------
-
-
-def test_settle_all_squares_one_direction_and_currency(client_in, household):
-    split_item(household, "Dinner", "100.00", "Choon")      # Yasmin owes SGD
-    split_item(household, "Taxi", "40.00", "Choon")         # Yasmin owes SGD
-    split_item(household, "Nars", "70.00", "Choon", currency="MYR")  # Yasmin owes MYR
-    split_item(household, "Flights", "60.00", "Yasmin")     # Choon owes SGD
-
-    client_in.post(reverse("settle_all"), {"debtor": "Yasmin", "currency": "SGD"})
-
-    settled = {s.item.name for s in Settlement.objects.all()}
-    assert settled == {"Dinner", "Taxi"}
-
-    summary = {
-        r["currency"]: r
-        for r in client_in.get(reverse("settle")).context["summary"]
-    }
-    assert summary["SGD"]["net"] == D("30.00")      # only Choon's 30 left
-    assert summary["SGD"]["net_debtor"] == "Choon"
-    assert summary["MYR"]["net"] == D("35.00")      # untouched
-
-
-def test_settle_all_writes_one_row_per_debt(client_in, household):
-    """So the list still shows which costs the payment covered."""
-    split_item(household, "Dinner", "100.00", "Choon")
-    split_item(household, "Taxi", "40.00", "Choon")
-
-    client_in.post(reverse("settle_all"), {"debtor": "Yasmin", "currency": "SGD"})
-    assert Settlement.objects.count() == 2
-
-
-def test_settle_all_with_no_direction_does_nothing(client_in, household):
-    split_item(household, "Dinner", "100.00", "Choon")
-    client_in.post(reverse("settle_all"), {"debtor": "", "currency": ""})
-    assert Settlement.objects.count() == 0
-
-
 # --- the page itself ---------------------------------------------------------
 
 
@@ -263,6 +225,18 @@ def test_the_page_names_who_owes_whom(client_in, household):
     html = client_in.get(reverse("settle")).content.decode()
     assert "Yasmin" in html and "Choon" in html
     assert "50.00" in html
+
+
+def test_each_row_carries_its_own_button(client_in, household):
+    """Debts are settled one at a time; there is no bulk action."""
+    split_item(household, "rice", "10.00", "Choon")
+    split_item(household, "coffee", "8.00", "Choon")
+
+    html = client_in.get(reverse("settle")).content.decode()
+    assert html.count("Paid</button>") == 2
+    # The share owed, shown negative, not the bill.
+    assert "&minus;5.00" in html
+    assert "&minus;4.00" in html
 
 
 def test_settle_is_in_the_nav(client_in, household):

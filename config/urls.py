@@ -27,7 +27,6 @@ urlpatterns = [
     path("settle/", views.settle, name="settle"),
     path("settle/<int:pk>/paid/", views.settle_mark, name="settle_mark"),
     path("settle/<int:pk>/undo/", views.settle_unmark, name="settle_unmark"),
-    path("settle/all/", views.settle_all, name="settle_all"),
     path("calendar/", views.calendar_view, name="calendar"),
     path("settings/", views.settings_view, name="settings"),
     path(

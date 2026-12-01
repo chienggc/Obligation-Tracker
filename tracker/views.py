@@ -928,16 +928,6 @@ def settle(request: HttpRequest) -> HttpResponse:
     elif state == "settled":
         rows = [r for r in rows if r["settlement"] is not None]
 
-    # What "Settle all" would cover, per direction and currency, from the
-    # current filter's point of view.
-    bulk: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
-    for row in everything:
-        if row["settlement"] is not None:
-            continue
-        if who and row["debt"].debtor != who:
-            continue
-        bulk[(row["debt"].debtor, row["debt"].currency)] += row["debt"].amount
-
     page = _paginate(rows, request, scope="settle")
 
     return render(
@@ -952,11 +942,6 @@ def settle(request: HttpRequest) -> HttpResponse:
             "payers": list(PAYERS),
             "pending_count": sum(1 for r in everything if r["settlement"] is None),
             "total_count": len(everything),
-            "bulk": [
-                {"debtor": debtor, "currency": currency, "amount": to_money(amount)}
-                for (debtor, currency), amount in sorted(bulk.items())
-                if amount > ZERO
-            ],
         },
     )
 
@@ -1021,46 +1006,4 @@ def settle_unmark(request: HttpRequest, pk: int) -> HttpResponse:
     deleted, _ = Settlement.objects.filter(household=household, item=item).delete()
     if deleted:
         messages.success(request, f"{item.name} is outstanding again.")
-    return HttpResponseRedirect(_safe_next(request, reverse("settle")))
-
-
-@require_POST
-@login_required
-def settle_all(request: HttpRequest) -> HttpResponse:
-    """Square up one direction, in one currency, in one go.
-
-    One Settlement per debt rather than a single lump row, so the list still
-    shows which costs the payment covered. That is the part people check.
-    """
-    household = household_for(request.user)
-    debtor = _resolve_payer(request.POST.get("debtor") or "", PAYERS)
-    currency = (request.POST.get("currency") or "").upper()
-    if not debtor or not currency:
-        return HttpResponseRedirect(_safe_next(request, reverse("settle")))
-
-    today = _today(request)
-    made = 0
-    for row in _debt_rows(household):
-        if row["settlement"] is not None:
-            continue
-        if row["debt"].debtor != debtor or row["debt"].currency != currency:
-            continue
-        settlement = _settlement_from(row, request.user)
-        settlement.settled_on = today
-        _, created = Settlement.objects.get_or_create(
-            item=row["item"],
-            defaults={
-                "household": household,
-                "debtor": settlement.debtor,
-                "creditor": settlement.creditor,
-                "amount": settlement.amount,
-                "currency": settlement.currency,
-                "settled_on": today,
-                "settled_by": request.user,
-            },
-        )
-        made += int(created)
-
-    if made:
-        messages.success(request, f"Settled {made} {currency} item(s) for {debtor}.")
     return HttpResponseRedirect(_safe_next(request, reverse("settle")))

@@ -152,8 +152,9 @@ will eventually wonder where an old shared cost went.
    line per currency with both directions and the net.
 
 4. **`/settle/`** — balance per currency, filters for direction and
-   paid/pending, the list paginated at 20, Settle and Undo per row, and
-   "settle all" per direction and currency.
+   paid/pending, and the list paginated at 20. One line per debt, reading as
+   a sentence: "Yasmin · rice · SGD -5.00 · Paid", with the bill it came from
+   in the smaller line underneath. Undo on anything already paid.
 
 5. **35 tests**: 15 on the arithmetic with no database, 20 on the page.
 
@@ -161,11 +162,16 @@ will eventually wonder where an old shared cost went.
 
 - **Currencies never meet.** SGD and MYR are separate debts, settled
   separately. Netting them needs an exchange rate nobody recorded.
+- **The figure on the row is the share owed, shown negative**, not the bill.
+  A 10.00 lunch split evenly reads "SGD -5.00"; the 10.00 is context and sits
+  in the smaller line.
 - **The headline ignores the filter.** It always shows what is outstanding.
   A balance that moved when you clicked "Settled" would be describing the
   filter rather than the money.
-- **"Settle all" writes one row per debt**, not one lump row, so the list
-  still shows which costs a payment covered. That is the part people check.
+- **Debts are settled one at a time, and there is no bulk action.** A
+  "settle all per direction and currency" button was built and then removed:
+  repaying happens bill by bill here, and a single button that clears a dozen
+  rows at once is far easier to press by accident than to unpick afterwards.
 - **Undo matters as much as Settle.** A mis-tap nobody can reverse is how two
   people stop trusting a shared ledger.
 - **Settlements stay out of Finance.** Finance shows what each person *spent*;
