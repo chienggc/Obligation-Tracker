@@ -12,6 +12,7 @@ NAV = [
     ("dashboard", "Home", "home"),
     ("item_list", "Items", "list"),
     ("finance", "Finance", "chart"),
+    ("settle", "Settle", "swap"),
     ("calendar", "Calendar", "calendar"),
     ("settings", "Settings", "settings"),
 ]

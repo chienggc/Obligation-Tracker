@@ -429,3 +429,36 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-hei
   background: var(--bg); color: var(--text); font: inherit; font-size: .95rem;
 }
 .year-pick select:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* --- settling up ---------------------------------------------------------- */
+
+.balance + .balance { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--border); }
+.balance-net { font-size: 1.05rem; }
+.balance-net.square { color: var(--normal); }
+.balance-amount { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.balance-detail { margin-top: .2rem; }
+
+.settle-all { margin-top: .75rem; }
+
+/* The action sits outside .row-main/.row-side rather than inside, so the
+   amount column stays aligned with the Items list and the button does not
+   shrink the name on a narrow screen. */
+.settle-row { align-items: center; gap: .6rem; }
+.settle-row .row-name a { text-decoration: none; color: inherit; }
+.settle-row .row-name a:hover { text-decoration: underline; }
+.settle-action { flex-shrink: 0; }
+.settle-action form { margin: 0; }
+.row-amount.muted { color: var(--muted); font-weight: 550; }
+
+.tag.paid { color: var(--normal); }
+
+.footnote { margin-top: .75rem; padding: 0 .25rem; }
+
+/* On a phone the three columns do not fit side by side: the name wraps to
+   nothing and the button is squeezed. Stack the action under the row instead
+   of letting it fight for width. */
+@media (max-width: 480px) {
+  .settle-row { flex-wrap: wrap; }
+  .settle-action { width: 100%; }
+  .settle-action .btn { width: 100%; }
+}

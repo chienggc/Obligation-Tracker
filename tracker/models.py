@@ -218,7 +218,15 @@ class Item(models.Model):
     #: typed (see domain.payers.clean_payer_name).
     paid_by = models.CharField(max_length=40, blank=True, default="")
     #: A division of `amount`: [{"payer": "Choon", "amount": "5.80"}, ...].
-    #: When set, `paid_by` is empty and the shares sum exactly to the total.
+    #: The shares always sum exactly to the total.
+    #:
+    #: `paid_by` is kept alongside this and says who was actually out of
+    #: pocket. It used to be blanked here, on the grounds that a shared cost
+    #: belongs to the pair rather than to one person - true for dividing a
+    #: bill, and exactly backwards for settling one. The shares are
+    #: symmetrical, so who fronted the money is the only thing that makes
+    #: "Yasmin owes Choon 50" meaningful. Items created before that changed
+    #: have no payer, and simply produce no debt.
     splits = models.JSONField(null=True, blank=True)
 
     frequency = models.CharField(
@@ -419,3 +427,70 @@ class Payment(models.Model):
     @property
     def money(self) -> Decimal:
         return to_money(self.amount)
+
+
+class Settlement(models.Model):
+    """A repayment between the two people who share this household.
+
+    A split item says a cost was divided; `Item.paid_by` says who was out of
+    pocket. Those two together make a debt. This records that the debt was
+    squared up.
+
+    So "pending" is a debt with no settlement row and "paid" is one with -
+    nothing is stored on the item, and the balance stays derived. That is the
+    same principle that keeps overdue derived from a due date: a status nobody
+    has to maintain cannot go stale, and this app has no background worker to
+    maintain one with.
+    """
+
+    household = models.ForeignKey(
+        Household, on_delete=models.CASCADE, related_name="settlements"
+    )
+
+    #: The debt being settled. Null is reserved for a lump-sum transfer that
+    #: belongs to no single item; not offered in the UI yet, but the column
+    #: leaves room rather than forcing a migration later.
+    item = models.ForeignKey(
+        Item,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="settlements",
+    )
+
+    #: Who owed, and who was owed. Stored rather than recomputed, so a later
+    #: edit to the item cannot silently rewrite the history of a repayment
+    #: that really happened.
+    debtor = models.CharField(max_length=40)
+    creditor = models.CharField(max_length=40)
+
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3, choices=CURRENCIES, default="SGD")
+
+    settled_on = models.DateField()
+
+    #: Who pressed the button. When two people share a ledger, "who said this
+    #: was paid" is the question that comes up when they disagree about it.
+    settled_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-settled_on", "-id"]
+        indexes = [models.Index(fields=["household", "settled_on"])]
+        constraints = [
+            # One repayment per debt. Without this a double-tap, or two people
+            # pressing Settle at once, would halve the outstanding balance
+            # twice over.
+            models.UniqueConstraint(
+                fields=["item"],
+                condition=models.Q(item__isnull=False),
+                name="one_settlement_per_item",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.debtor} paid {self.creditor} {self.currency} {self.amount}"

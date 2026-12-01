@@ -155,7 +155,10 @@ class Command(BaseCommand):
                 problems.append(f"{name}: no category called {category_name!r}")
 
             shares = shares_for(row, amount)
-            paid_by = "" if shares else (row.get("paidBy") or "").strip()
+            # Kept even when the cost is split: who fronted the money is what
+            # makes the split settle-able later. Blanking it here would import
+            # rows that can never appear on the settle page.
+            paid_by = (row.get("paidBy") or "").strip()
 
             created.append(
                 {

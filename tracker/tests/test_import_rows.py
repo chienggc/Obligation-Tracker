@@ -126,8 +126,8 @@ def test_fifty_fifty_uses_exact_cents_not_the_written_halves(tmp_path, household
     assert shares == {"Choon": Decimal("19.48"), "Yasmin": Decimal("19.47")}
     # The invariant worth having: the shares are the total.
     assert sum(shares.values()) == item.amount
-    # A split item records the division, not a single payer.
-    assert item.paid_by == ""
+    # And who fronted it, which is what makes the split settle-able.
+    assert item.paid_by == "Choon"
 
 
 def test_a_written_share_belongs_to_the_person_who_did_not_pay(tmp_path, household):

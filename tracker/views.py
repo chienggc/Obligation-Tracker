@@ -35,9 +35,10 @@ from .domain.dates import (
 from .domain.item_types import ITEM_TYPE_LABELS
 from .domain.money import ZERO, sum_by_currency, to_money
 from .domain.payers import PAYERS
+from .domain.settlements import Debt, counterpart, debt_from, summarise
 from .domain.payments import PaymentLike, combine_totals, monthly_totals, paid_percent
 from .forms import ItemForm, QuickExpenseForm
-from .models import Category, Item, Payment
+from .models import Category, Item, Payment, Settlement
 from .services import (
     household_for,
     known_payers,
@@ -863,3 +864,203 @@ def settings_view(request: HttpRequest) -> HttpResponse:
             ],
         },
     )
+
+
+# --- settling up ------------------------------------------------------------
+#
+# Deliberately a separate ledger from Finance. Finance shows what each person
+# SPENT - their share of the household's costs. This shows what each person
+# OWES the other, which is a different question with a different answer, and
+# adding repayments into the spending totals would count the same money twice.
+
+
+def _debt_rows(household) -> list[dict]:
+    """Every debt the household has, settled or not, newest first.
+
+    An item produces a debt only when it is split AND records who paid; see
+    `domain.settlements.debt_from` for why the rest produce nothing. Older
+    items, from before the payer was kept, are simply absent.
+    """
+    settled = {
+        s.item_id: s
+        for s in Settlement.objects.filter(
+            household=household, item__isnull=False
+        ).select_related("settled_by")
+    }
+
+    rows = []
+    for item in (
+        Item.objects.filter(household=household)
+        .exclude(paid_by="")
+        .select_related("category")
+        .order_by("-next_date", "-id")
+    ):
+        debt = debt_from(item.amount, item.currency, item.paid_by, item.shares)
+        if debt is None:
+            continue
+        rows.append({"item": item, "debt": debt, "settlement": settled.get(item.pk)})
+    return rows
+
+
+@login_required
+def settle(request: HttpRequest) -> HttpResponse:
+    """What the two of them owe each other, and what has been paid back."""
+    household = household_for(request.user)
+
+    who = _resolve_payer(request.GET.get("who") or "", PAYERS)
+    state = request.GET.get("state") or "pending"
+    if state not in {"pending", "settled", "all"}:
+        state = "pending"
+
+    everything = _debt_rows(household)
+
+    # The headline totals are always the OUTSTANDING ones, whatever the list
+    # below is filtered to. A balance that moved when you clicked "settled"
+    # would be describing the filter rather than the money.
+    outstanding = [r["debt"] for r in everything if r["settlement"] is None]
+    summary = summarise(outstanding)
+
+    rows = everything
+    if who:
+        rows = [r for r in rows if r["debt"].debtor == who]
+    if state == "pending":
+        rows = [r for r in rows if r["settlement"] is None]
+    elif state == "settled":
+        rows = [r for r in rows if r["settlement"] is not None]
+
+    # What "Settle all" would cover, per direction and currency, from the
+    # current filter's point of view.
+    bulk: dict[tuple[str, str], Decimal] = defaultdict(lambda: ZERO)
+    for row in everything:
+        if row["settlement"] is not None:
+            continue
+        if who and row["debt"].debtor != who:
+            continue
+        bulk[(row["debt"].debtor, row["debt"].currency)] += row["debt"].amount
+
+    page = _paginate(rows, request, scope="settle")
+
+    return render(
+        request,
+        "tracker/settle.html",
+        {
+            "rows": page["rows"],
+            "pager": page,
+            "summary": summary,
+            "who": who,
+            "state": state,
+            "payers": list(PAYERS),
+            "pending_count": sum(1 for r in everything if r["settlement"] is None),
+            "total_count": len(everything),
+            "bulk": [
+                {"debtor": debtor, "currency": currency, "amount": to_money(amount)}
+                for (debtor, currency), amount in sorted(bulk.items())
+                if amount > ZERO
+            ],
+        },
+    )
+
+
+def _settlement_from(row: dict, user) -> Settlement:
+    debt = row["debt"]
+    item = row["item"]
+    return Settlement(
+        household=item.household,
+        item=item,
+        debtor=debt.debtor,
+        creditor=debt.creditor,
+        amount=debt.amount,
+        currency=debt.currency,
+        settled_on=item.next_date,
+        settled_by=user,
+    )
+
+
+@require_POST
+@login_required
+def settle_mark(request: HttpRequest, pk: int) -> HttpResponse:
+    """Record that one debt was paid back."""
+    household = household_for(request.user)
+    item = get_object_or_404(Item, pk=pk, household=household)
+
+    debt = debt_from(item.amount, item.currency, item.paid_by, item.shares)
+    if debt is None:
+        messages.error(request, f"{item.name} is not a debt between the two of you.")
+        return HttpResponseRedirect(_safe_next(request, reverse("settle")))
+
+    settlement = _settlement_from({"item": item, "debt": debt}, request.user)
+    settlement.settled_on = _today(request)
+    # get_or_create against the unique constraint: two taps, or both people
+    # pressing at once, must not record the repayment twice.
+    _, made = Settlement.objects.get_or_create(
+        item=item,
+        defaults={
+            "household": household,
+            "debtor": settlement.debtor,
+            "creditor": settlement.creditor,
+            "amount": settlement.amount,
+            "currency": settlement.currency,
+            "settled_on": settlement.settled_on,
+            "settled_by": request.user,
+        },
+    )
+    if made:
+        messages.success(
+            request,
+            f"{debt.debtor} paid {debt.creditor} {debt.currency} {debt.amount} for {item.name}.",
+        )
+    return HttpResponseRedirect(_safe_next(request, reverse("settle")))
+
+
+@require_POST
+@login_required
+def settle_unmark(request: HttpRequest, pk: int) -> HttpResponse:
+    """Undo. A mis-tap nobody can reverse is how a shared ledger loses trust."""
+    household = household_for(request.user)
+    item = get_object_or_404(Item, pk=pk, household=household)
+    deleted, _ = Settlement.objects.filter(household=household, item=item).delete()
+    if deleted:
+        messages.success(request, f"{item.name} is outstanding again.")
+    return HttpResponseRedirect(_safe_next(request, reverse("settle")))
+
+
+@require_POST
+@login_required
+def settle_all(request: HttpRequest) -> HttpResponse:
+    """Square up one direction, in one currency, in one go.
+
+    One Settlement per debt rather than a single lump row, so the list still
+    shows which costs the payment covered. That is the part people check.
+    """
+    household = household_for(request.user)
+    debtor = _resolve_payer(request.POST.get("debtor") or "", PAYERS)
+    currency = (request.POST.get("currency") or "").upper()
+    if not debtor or not currency:
+        return HttpResponseRedirect(_safe_next(request, reverse("settle")))
+
+    today = _today(request)
+    made = 0
+    for row in _debt_rows(household):
+        if row["settlement"] is not None:
+            continue
+        if row["debt"].debtor != debtor or row["debt"].currency != currency:
+            continue
+        settlement = _settlement_from(row, request.user)
+        settlement.settled_on = today
+        _, created = Settlement.objects.get_or_create(
+            item=row["item"],
+            defaults={
+                "household": household,
+                "debtor": settlement.debtor,
+                "creditor": settlement.creditor,
+                "amount": settlement.amount,
+                "currency": settlement.currency,
+                "settled_on": today,
+                "settled_by": request.user,
+            },
+        )
+        made += int(created)
+
+    if made:
+        messages.success(request, f"Settled {made} {currency} item(s) for {debtor}.")
+    return HttpResponseRedirect(_safe_next(request, reverse("settle")))

@@ -24,6 +24,10 @@ urlpatterns = [
     path("payments/<int:pk>/skip/", views.payment_skip, name="payment_skip"),
     path("payments/settle-auto/", views.settle_auto_pay, name="settle_auto_pay"),
     path("finance/", views.finance, name="finance"),
+    path("settle/", views.settle, name="settle"),
+    path("settle/<int:pk>/paid/", views.settle_mark, name="settle_mark"),
+    path("settle/<int:pk>/undo/", views.settle_unmark, name="settle_unmark"),
+    path("settle/all/", views.settle_all, name="settle_all"),
     path("calendar/", views.calendar_view, name="calendar"),
     path("settings/", views.settings_view, name="settings"),
     path(

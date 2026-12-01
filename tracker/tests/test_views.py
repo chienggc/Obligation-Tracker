@@ -157,6 +157,7 @@ def test_an_even_split_is_exact(client_in, household):
             "amount": "711.30",
             "currency": "SGD",
             "split_mode": "even",
+            "paid_by": "Yasmin",
             "frequency": "none",
             "next_date": TODAY.isoformat(),
         },
@@ -166,8 +167,8 @@ def test_an_even_split_is_exact(client_in, household):
         {"payer": "Choon", "amount": "355.65"},
         {"payer": "Yasmin", "amount": "355.65"},
     ]
-    # A split item belongs to nobody in particular.
-    assert item.paid_by == ""
+    # Who fronted it is kept: it is what makes Choon owe Yasmin 355.65.
+    assert item.paid_by == "Yasmin"
 
 
 def test_a_custom_split_that_does_not_add_up_is_refused(client_in, household):

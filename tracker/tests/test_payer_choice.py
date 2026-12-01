@@ -131,11 +131,30 @@ def test_not_set_is_allowed(client_in, household):
     assert Item.objects.get(name="Dinner").paid_by == ""
 
 
-def test_a_split_belongs_to_nobody_in_particular(client_in, household):
+def test_a_split_records_who_fronted_the_money(client_in, household):
+    """The shares are symmetrical, so who paid is the whole debt.
+
+    This used to be blanked, on the grounds that a shared cost belongs to the
+    pair rather than to one person. True for dividing a bill; exactly
+    backwards for settling one, and it made "Yasmin owes Choon 20"
+    uncomputable.
+    """
     post_item(client_in, split_mode="even", paid_by="Yasmin")
     item = Item.objects.get(name="Dinner")
-    assert item.paid_by == ""
+    assert item.paid_by == "Yasmin"
     assert [s["amount"] for s in item.splits] == ["20.00", "20.00"]
+
+
+def test_a_split_without_a_payer_is_refused(client_in, household):
+    """Otherwise it silently becomes a shared cost nobody can settle."""
+    post_item(client_in, split_mode="even", paid_by="")
+    assert not Item.objects.filter(name="Dinner").exists()
+
+
+def test_a_guest_cannot_front_a_split(client_in, household):
+    """A split is between the two of them; a guest paying is something else."""
+    post_item(client_in, split_mode="even", paid_by=OTHER_PAYER, paid_by_other="Mum")
+    assert not Item.objects.filter(name="Dinner").exists()
 
 
 def test_editing_an_item_paid_by_a_guest_keeps_the_name(client_in, household):

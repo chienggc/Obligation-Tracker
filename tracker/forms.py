@@ -19,12 +19,34 @@ from .domain.payers import (
     PAYERS,
     Share,
     clean_payer_name,
+    is_household_payer,
     shares_to_json,
     split_evenly,
     validate_splits,
 )
 from .domain.recurrence import FREQUENCY_CUSTOM, FREQUENCY_NONE
 from .models import Category, Item
+
+#: Asked on every item now, split or not. A split item IS paid by somebody -
+#: that is the entire basis of "Yasmin owes Choon 50" - and the old code
+#: blanked it on the grounds that a shared cost belongs to the pair. True for
+#: dividing a bill, exactly backwards for settling one.
+SPLIT_NEEDS_PAYER = "Who paid? A split needs this to work out who owes whom."
+SPLIT_PAYER_MUST_BE_HOUSEHOLD = (
+    "A split is between Choon and Yasmin, so one of them must have paid."
+)
+
+
+def check_split_payer(form, payer: str) -> bool:
+    """Records an error and returns False when `payer` cannot own a split."""
+    if not payer:
+        form.add_error("paid_by", SPLIT_NEEDS_PAYER)
+        return False
+    if not is_household_payer(payer):
+        form.add_error("paid_by", SPLIT_PAYER_MUST_BE_HOUSEHOLD)
+        return False
+    return True
+
 
 SPLIT_SOLO = "solo"
 SPLIT_EVEN = "even"
@@ -251,15 +273,22 @@ class ItemForm(KnownPayersMixin, forms.ModelForm):
                 return cleaned
 
         cleaned["_splits"] = shares_to_json(shares)
-        # A split item is not "paid by" anybody in particular.
-        cleaned["paid_by"] = ""
+
+        # Who fronted the money, kept rather than blanked. Without it the
+        # shares are symmetrical and no debt can be derived from them.
+        try:
+            payer = resolve_paid_by(cleaned, self._known_payers())
+        except ValueError as exc:
+            self.add_error("paid_by_other", str(exc))
+            return cleaned
+        if not check_split_payer(self, payer):
+            return cleaned
+        cleaned["paid_by"] = payer
         return cleaned
 
     def save(self, commit=True):
         item = super().save(commit=False)
         item.splits = self.cleaned_data.get("_splits")
-        if item.splits:
-            item.paid_by = ""
         if item.frequency != FREQUENCY_CUSTOM:
             item.custom_interval_count = None
             item.custom_interval_unit = ""
@@ -315,14 +344,17 @@ class QuickExpenseForm(KnownPayersMixin, forms.Form):
         cleaned = super().clean()
         mode = cleaned.get("split_mode") or SPLIT_SOLO
         amount = cleaned.get("amount")
+        try:
+            payer = resolve_paid_by(cleaned, self._known_payers())
+        except ValueError as exc:
+            self.add_error("paid_by_other", str(exc))
+            return cleaned
+        cleaned["paid_by"] = payer
+
         if mode == SPLIT_EVEN and amount is not None:
             cleaned["_splits"] = shares_to_json(split_evenly(to_money(amount)))
-            # A split belongs to the household pair, not to one person.
-            cleaned["paid_by"] = ""
+            # Kept, not blanked - see SPLIT_NEEDS_PAYER above.
+            check_split_payer(self, payer)
         else:
             cleaned["_splits"] = None
-            try:
-                cleaned["paid_by"] = resolve_paid_by(cleaned, self._known_payers())
-            except ValueError as exc:
-                self.add_error("paid_by_other", str(exc))
         return cleaned

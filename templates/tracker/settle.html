@@ -1,0 +1,151 @@
+{% extends "base.html" %}{% load money %}
+{% block title %}Settle · Obligation Tracker{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Settle up</h1>
+    <p class="muted small">
+      {{ pending_count }} outstanding of {{ total_count }} shared cost{{ total_count|pluralize }}.
+    </p>
+  </div>
+</div>
+
+{% comment %}
+The balance, always outstanding-only whatever the list below is filtered to.
+A headline that moved when somebody clicked "Settled" would be describing the
+filter rather than the money.
+{% endcomment %}
+<div class="card">
+  <div class="card-body">
+    {% if summary %}
+      {% for line in summary %}
+        <div class="balance">
+          {% if line.square %}
+            <p class="balance-net square">All square in {{ line.currency }}.</p>
+          {% else %}
+            <p class="balance-net">
+              <strong>{{ line.net_debtor }}</strong> owes <strong>{{ line.net_creditor }}</strong>
+              <span class="balance-amount">{{ line.net|money:line.currency }}</span>
+            </p>
+          {% endif %}
+          {% comment %}
+          The two gross figures under the net. Over a few months these drift
+          into the hundreds while the difference between them stays small, so
+          the net alone looks suspiciously low and the gross alone looks
+          alarming. Both, and neither is a surprise.
+          {% endcomment %}
+          <p class="muted small balance-detail">
+            {{ line.first }} owes {{ line.owed_by_first|money:line.currency }}
+            · {{ line.second }} owes {{ line.owed_by_second|money:line.currency }}
+          </p>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="empty">Nothing outstanding. Split an expense and record who paid, and it will show up here.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <div class="pills">
+      <a class="pill {% if not who %}on{% endif %}" href="?state={{ state }}">Both</a>
+      {% for p in payers %}
+        <a class="pill {% if who == p %}on{% endif %}" href="?state={{ state }}&who={{ p }}">{{ p }} owes</a>
+      {% endfor %}
+    </div>
+
+    <div class="pills">
+      <a class="pill {% if state == 'pending' %}on{% endif %}" href="?state=pending{% if who %}&who={{ who }}{% endif %}">Pending</a>
+      <a class="pill {% if state == 'settled' %}on{% endif %}" href="?state=settled{% if who %}&who={{ who }}{% endif %}">Settled</a>
+      <a class="pill {% if state == 'all' %}on{% endif %}" href="?state=all{% if who %}&who={{ who }}{% endif %}">All</a>
+    </div>
+
+    {% if bulk %}
+      <div class="btn-row settle-all">
+        {% for b in bulk %}
+          <form method="post" action="{% url 'settle_all' %}">
+            {% csrf_token %}
+            <input type="hidden" name="debtor" value="{{ b.debtor }}">
+            <input type="hidden" name="currency" value="{{ b.currency }}">
+            <button class="btn primary" type="submit">
+              {{ b.debtor }} paid it all · {{ b.amount|money:b.currency }}
+            </button>
+          </form>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body flush">
+    {% if rows %}
+      <div class="rows">
+        {% for row in rows %}
+          <div class="row settle-row">
+            <div class="row-main">
+              <div class="row-name">
+                <a href="{{ row.item.get_absolute_url }}">{{ row.item.name }}</a>
+              </div>
+              <div class="row-meta">
+                {{ row.debt.debtor }} owes {{ row.debt.creditor }}
+                {% if row.item.category %} · {{ row.item.category.name }}{% endif %}
+                · {{ row.item.amount|money:row.item.currency }} shared
+                {% if row.settlement %}
+                  · <span class="tag paid">settled {{ row.settlement.settled_on|date:"j M" }}</span>
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="row-side">
+              <span class="row-amount {% if row.settlement %}muted{% endif %}">
+                {{ row.debt.amount|money:row.debt.currency }}
+              </span>
+              <span class="row-date">{{ row.item.next_date|date:"j M Y" }}</span>
+            </div>
+
+            <div class="settle-action">
+              {% if row.settlement %}
+                {% comment %}
+                Undo matters as much as the button. A mis-tap nobody can
+                reverse is how two people stop trusting a shared ledger.
+                {% endcomment %}
+                <form method="post" action="{% url 'settle_unmark' row.item.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button class="btn small" type="submit">Undo</button>
+                </form>
+              {% else %}
+                <form method="post" action="{% url 'settle_mark' row.item.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button class="btn small primary" type="submit">Settle</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      {% include "tracker/_pagination.html" with pager=pager %}
+    {% else %}
+      <p class="empty">
+        {% if state == 'pending' %}Nothing outstanding here.
+        {% elif state == 'settled' %}Nothing settled yet.
+        {% else %}No shared costs to settle.{% endif %}
+      </p>
+    {% endif %}
+  </div>
+</div>
+
+{% comment %}
+Said once, quietly, at the bottom. Split items from before the payer was
+recorded cannot produce a debt, and somebody will eventually wonder where an
+old shared cost went; better a line here than a puzzle.
+{% endcomment %}
+<p class="muted small footnote">
+  Only shared costs that record who paid appear here. Older split items, from
+  before the app asked, are not counted.
+</p>
+{% endblock %}
